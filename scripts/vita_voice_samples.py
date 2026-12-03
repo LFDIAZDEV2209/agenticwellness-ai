@@ -30,14 +30,14 @@ VOICE_SETTINGS = {"stability": 0.35, "similarity_boost": 0.72, "speed": 1.05}
 
 SAMPLES = {
     "es": (
-        "Hola, María José. Soy Vita, tu asistente de Copp Adresd. "
+        "Hola. Soy Vita, tu asistente de Copp Adresd. "
         "Registré tu peso de setenta y nueve coma cinco kilos y tu presión de "
         "ciento veinte sobre ochenta. Tu próxima toma de metformina es a las ocho y media "
         "de la noche. Si sientes dolor en el pecho o falta de aire, llama a emergencias de "
         "inmediato."
     ),
     "en": (
-        "Hi, María José. I'm Vita, your Copp Adresd assistant. "
+        "Hi. I'm Vita, your Copp Adresd assistant. "
         "I recorded your weight of seventy-nine point five kilograms and your blood pressure "
         "of one hundred twenty over eighty. Your next metformin dose is at eight thirty in the "
         "evening. If you have chest pain or shortness of breath, call emergency services "

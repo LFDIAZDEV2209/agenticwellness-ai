@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import re
+import secrets
 import time
 from collections import OrderedDict
 from functools import lru_cache
@@ -13,6 +14,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import ValidationError
 
 from app.llm.factory import get_chat_model
+from app.safety.provider_privacy import tool_references
 from app.schemas.content_translation import (
     ContentTranslationRequest,
     ContentTranslationResponse,
@@ -91,7 +93,7 @@ def _key(text: str) -> str:
 
 
 def _mask(text: str) -> tuple[str, dict[str, str]]:
-    prefix = _key(text)[:12]
+    prefix = secrets.token_hex(6)
     spans: dict[str, str] = {}
 
     def replace(match: re.Match[str]) -> str:
@@ -201,31 +203,37 @@ class ContentTranslationService:
             batches.append(batch)
 
         async def translate_batch(items: dict[str, str]) -> dict[str, str]:
+            refs = {f"item_{index}": key for index, key in enumerate(items, 1)}
             messages = [
                 SystemMessage(content=_SYSTEM),
                 HumanMessage(
                     content=json.dumps(
                         {
                             "target_language": "en",
-                            "items": [{"id": key, "text": text} for key, text in items.items()],
+                            "items": [{"id": ref, "text": items[key]} for ref, key in refs.items()],
                         },
                         ensure_ascii=False,
                     )
                 ),
             ]
             async with self._provider_slots:
+                token = tool_references.set(refs)
                 try:
                     result = await runnable.ainvoke(messages)
                     output = ContentTranslationResponse.model_validate(result)
                 except ValidationError as exc:
                     raise TranslationRejectedError("La traducción no cumple el contrato.") from exc
+                finally:
+                    tool_references.reset(token)
                 ids = [item.id for item in output.items]
-                if len(ids) != len(items) or set(ids) != set(items):
+                if len(ids) != len(refs) or set(ids) != set(refs):
                     raise TranslationRejectedError(
                         "La traducción alteró los identificadores del lote."
                     )
                 return {
-                    item.id: _restore(sources[item.id], item.translation, masks[item.id])
+                    refs[item.id]: _restore(
+                        sources[refs[item.id]], item.translation, masks[refs[item.id]]
+                    )
                     for item in output.items
                 }
 

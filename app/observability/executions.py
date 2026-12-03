@@ -1,24 +1,8 @@
 """Observabilidad: registro de ejecuciones del grafo en `ai.agent_executions`.
 
-Cada turno de chat (sync o streaming) crea una fila de ejecución y la completa
-al terminar: responde las 12 preguntas del plan de agentes (sección 13 del
-prompt):
-
-1. ¿Qué agente respondió?            → agent_type_id
-2. ¿Qué versión estaba activa?       → version_id
-3. ¿Qué modelo utilizó?              → provider/model (en input/output)
-4. ¿Qué documentos recuperó?         → rag_sources (extraídas de la tool RAG)
-5. ¿Qué memoria recuperó?            → memory_context/experience_context
-6. ¿Qué tools ejecutó?               → tools_used
-7. ¿Cuánto tardó?                    → latency_ms
-8. ¿Cuántos tokens consumió?         → tokens_in/tokens_out (usage_metadata)
-9. ¿Qué errores ocurrieron?          → status="error" + error
-10. ¿Feedback del usuario?           → join ai.agent_feedback por thread_id
-11. ¿Evaluación programática?        → join ai.agent_evaluations por execution_id
-12. ¿Experiencias generadas?         → join ai.agent_experiences (agente)
-
-El tracker es best-effort: si la persistencia falla, el chat sigue funcionando
-(se registra el error y se continúa).
+Registra agente, versión, proveedor, herramientas, latencia y consumo. Las
+claves del hilo y del usuario sirven únicamente a consultas internas y
+feedback. El contenido del turno pertenece al historial autorizado.
 """
 
 from __future__ import annotations
@@ -90,26 +74,11 @@ def _usage_stats(messages: list, model: str) -> tuple[int, int]:
     return stats.input_tokens, stats.output_tokens
 
 
-def _message_text(content) -> str:
-    """Extrae el texto de un AIMessage.content (str o lista de bloques)."""
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        parts = [
-            block.get("text", "")
-            for block in content
-            if isinstance(block, dict) and block.get("type") == "text"
-        ]
-        return "".join(parts)
-    return ""
-
-
 class ExecutionTracker:
     """Registra una ejecución del grafo en `ai.agent_executions` (best-effort)."""
 
-    def __init__(self, session: AsyncSession, *, redact_content: bool = False):
+    def __init__(self, session: AsyncSession):
         self._session = session
-        self._redact_content = redact_content
 
     async def start(
         self,
@@ -121,9 +90,6 @@ class ExecutionTracker:
         user_id: str | None,
         provider: str | None,
         model: str | None,
-        message: str,
-        memory_context: str = "",
-        experience_context: str = "",
     ) -> str:
         """Crea la fila de ejecución en estado `ejecutando`; devuelve su id."""
         execution_id = str(uuid.uuid4())
@@ -136,9 +102,6 @@ class ExecutionTracker:
             user_id=user_id,
             status=_STATUS_RUNNING,
             input={
-                "message": None if self._redact_content else message,
-                "memory_context": None if self._redact_content else memory_context or None,
-                "experience_context": None if self._redact_content else experience_context or None,
                 "provider": provider,
                 "model": model,
             },
@@ -165,27 +128,12 @@ class ExecutionTracker:
         # el checkpoint para el LLM, pero no debe inflar tokens/fuentes/latencia.
         messages = list(result_state.get("messages", []))[result_state.get("turn_start_index", 0) :]
         tokens_in, tokens_out = _usage_stats(messages, model or "unknown")
-        answer = ""
-        for msg in reversed(messages):
-            if isinstance(msg, AIMessage):
-                text = _message_text(getattr(msg, "content", ""))
-                if text:
-                    answer = text
-                    break
-
         execution = await self._session.get(AgentExecution, execution_id)
         if execution is None:
             return
         execution.status = _STATUS_OK
         output: dict = {
-            "answer": None if self._redact_content else answer or None,
             "tools_used": result_state.get("tools_used", []),
-            "rag_sources": [
-                source
-                for source in extract_rag_sources(messages)
-                if source.get("origin") != "patient"
-            ],
-            "suggestions": result_state.get("suggestions", []),
             "provider": result_state.get("provider") or model,
             "model": model or result_state.get("provider"),
         }
@@ -209,7 +157,7 @@ class ExecutionTracker:
         if execution is None:
             return
         execution.status = _STATUS_ERROR
-        execution.error = "vita_execution_failed" if self._redact_content else error[:2000]
+        execution.error = error
         execution.latency_ms = latency_ms
         execution.ended_at = datetime.now(UTC)
 

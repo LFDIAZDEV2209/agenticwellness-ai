@@ -110,7 +110,7 @@ def test_extract_rag_sources_usa_solo_el_bloque_final_del_retriever():
 
 async def test_tracker_omite_fuentes_del_expediente_en_la_ejecucion():
     session = make_session()
-    tracker = ExecutionTracker(session, redact_content=True)
+    tracker = ExecutionTracker(session)
     execution = await tracker.start(
         thread_id="thread",
         agent_type_id="base",
@@ -119,7 +119,6 @@ async def test_tracker_omite_fuentes_del_expediente_en_la_ejecucion():
         user_id="fixture",
         provider=None,
         model=None,
-        message="original privado",
     )
     tool = ToolMessage(
         content='[FUENTES: [{"title": "documento privado", "origin": "patient"}]]',
@@ -127,7 +126,7 @@ async def test_tracker_omite_fuentes_del_expediente_en_la_ejecucion():
         name="retrieve_knowledge",
     )
     await tracker.complete(execution, result_state={"messages": [tool]}, model=None, latency_ms=1)
-    assert session.fetched[execution].output["rag_sources"] == []
+    assert "rag_sources" not in session.fetched[execution].output
 
 
 # ── Tracker ─────────────────────────────────────────────────────────────────
@@ -145,7 +144,6 @@ async def test_tracker_start_crea_ejecucion():
         user_id="user-1",
         provider="anthropic",
         model="claude-haiku",
-        message="hola",
     )
 
     assert exec_id
@@ -153,7 +151,7 @@ async def test_tracker_start_crea_ejecucion():
     row = session.added[0]
     assert row.status == "ejecutando"
     assert row.agent_type_id == "agent-nutricion"
-    assert row.input["message"] == "hola"
+    assert "message" not in row.input
     assert row.input["model"] == "claude-haiku"
 
 
@@ -168,7 +166,6 @@ async def test_tracker_complete_llena_metricas():
         user_id="user-1",
         provider="anthropic",
         model="claude-haiku",
-        message="hola",
     )
 
     ai = AIMessage(
@@ -187,7 +184,7 @@ async def test_tracker_complete_llena_metricas():
     assert row.tokens_in == 120
     assert row.tokens_out == 45
     assert row.latency_ms == 350
-    assert row.output["answer"] == "respuesta final"
+    assert "answer" not in row.output
     assert row.output["tools_used"] == ["retrieve_knowledge"]
     assert row.output["model"] == "claude-haiku"
     assert row.ended_at is not None
@@ -205,7 +202,6 @@ async def test_tracker_complete_content_en_bloques():
         user_id=None,
         provider=None,
         model=None,
-        message="hola",
     )
 
     ai = AIMessage(
@@ -216,7 +212,7 @@ async def test_tracker_complete_content_en_bloques():
     await tracker.complete(exec_id, result_state=state, model=None, latency_ms=100)
 
     row = session.fetched[exec_id]
-    assert row.output["answer"] == "Hola, buenos dias"
+    assert "answer" not in row.output
     assert row.output["model"] == "ChatAnthropic"  # fallback al provider
 
 
@@ -231,7 +227,6 @@ async def test_tracker_complete_con_fuentes_rag():
         user_id=None,
         provider=None,
         model=None,
-        message="que puedo comer?",
     )
 
     tool_msg = ToolMessage(
@@ -250,7 +245,7 @@ async def test_tracker_complete_con_fuentes_rag():
     await tracker.complete(exec_id, result_state=state, model=None, latency_ms=200)
 
     row = session.fetched[exec_id]
-    assert row.output["rag_sources"] == [{"source": "manual.md", "score": 0.8}]
+    assert "rag_sources" not in row.output
 
 
 async def test_tracker_fail_marca_error():
@@ -264,7 +259,6 @@ async def test_tracker_fail_marca_error():
         user_id=None,
         provider=None,
         model=None,
-        message="hola",
     )
 
     await tracker.fail(exec_id, error="boom", latency_ms=100)
@@ -300,7 +294,6 @@ async def test_tracker_only_counts_sources_and_tokens_from_current_turn():
         user_id="patient",
         provider=None,
         model=None,
-        message="19 por 7",
     )
     old_source = ToolMessage(
         content='[FUENTES: [{"source": "old.md", "score": 0.9}]]',
@@ -343,5 +336,5 @@ async def test_tracker_only_counts_sources_and_tokens_from_current_turn():
     row = session.fetched[execution_id]
     assert row.tokens_in == 10
     assert row.tokens_out == 2
-    assert row.output["rag_sources"] == []
-    assert row.output["suggestions"] == []
+    assert "rag_sources" not in row.output
+    assert "suggestions" not in row.output

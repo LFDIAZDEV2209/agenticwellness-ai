@@ -129,6 +129,8 @@ def parse_transcript(payload: object, record: VitaVoiceSession) -> VerifiedTrans
 
 async def fetch_transcript(record: VitaVoiceSession) -> VerifiedTranscript:
     settings = get_settings()
+    if settings.provider_privacy_block_external_voice:
+        raise TranscriptUnavailableError("voice_transcript_privacy_unavailable")
     if not settings.elevenlabs_api_key:
         raise TranscriptUnavailableError("voice_transcript_unconfigured")
     url = (

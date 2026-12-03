@@ -25,6 +25,7 @@ from pypdf import PdfReader
 
 from app.api.schemas import LabExamMetric, LabExamResponse, NarrateRequest, NarrateResponse
 from app.api.security import require_internal_key
+from app.core.config import get_settings
 from app.core.errors import ConfigError
 from app.llm.factory import get_chat_model
 from app.rag.extract import DocumentExtractionError, extract_text
@@ -313,8 +314,8 @@ def _extract_json(text: str) -> dict[str, Any]:
 @router.post("/lab-exam", response_model=LabExamResponse)
 async def extract_lab_exam(
     file: UploadFile = File(...),
-    patient_id: str = Form(...),
-    batch_id: str = Form(...),
+    patient_id: str | None = Form(None),
+    batch_id: str | None = Form(None),
     thread_id: str | None = Form(None),
     model: BaseChatModel = Depends(get_lab_exam_model),
 ) -> LabExamResponse:
@@ -341,6 +342,9 @@ async def extract_lab_exam(
         or filename.lower().endswith(".pdf")
         or content.startswith(b"%PDF-")
     )
+    block_vision = get_settings().provider_privacy_block_remote_vision
+    if not is_pdf and block_vision:
+        raise HTTPException(status_code=503, detail="remote_vision_privacy_unavailable")
 
     messages = [SystemMessage(content=SYSTEM_PROMPT)]
 
@@ -348,8 +352,8 @@ async def extract_lab_exam(
         pdf_text = ""
         try:
             pdf_text = extract_text(filename if filename.endswith(".pdf") else "exam.pdf", content)
-        except DocumentExtractionError as exc:
-            logger.info("PDF sin texto extraíble directo, intentando fallback de imágenes: %s", exc)
+        except DocumentExtractionError:
+            logger.info("PDF sin texto extraíble directo")
 
         if pdf_text and pdf_text.strip():
             messages.append(
@@ -358,6 +362,8 @@ async def extract_lab_exam(
                 )
             )
         else:
+            if block_vision:
+                raise HTTPException(status_code=503, detail="remote_vision_privacy_unavailable")
             # Fallback para PDFs escaneados: extraer imágenes de las páginas
             try:
                 reader = PdfReader(io.BytesIO(content))
@@ -395,7 +401,7 @@ async def extract_lab_exam(
                     )
                 messages.append(HumanMessage(content=content_list))
             except Exception as exc:
-                logger.warning("Error extrayendo imágenes de PDF escaneado: %s", exc)
+                logger.warning("Error extrayendo imágenes de PDF: %s", type(exc).__name__)
                 return LabExamResponse(
                     readable=False,
                     summary=UNREADABLE_SUMMARY,

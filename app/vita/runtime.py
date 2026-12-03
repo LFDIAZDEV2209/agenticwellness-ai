@@ -44,7 +44,8 @@ class Classification(BaseModel):
 async def classify(text: str, candidates: list[AuthorizedAgent]) -> str | None:
     if not candidates:
         return None
-    # Solo para ambigüedad. La salida se valida otra vez contra IDs autorizados.
+    # El clasificador recibe posiciones efímeras del catálogo autorizado.
+    catalog = {f"agent_{index}": agent for index, agent in enumerate(candidates, 1)}
     try:
         model = get_chat_model(temperature=None)
         async with asyncio.timeout(2):
@@ -62,19 +63,20 @@ async def classify(text: str, candidates: list[AuthorizedAgent]) -> str | None:
                                 "question": text,
                                 "catalog": [
                                     {
-                                        "id": a.id,
+                                        "agent_id": ref,
                                         "specialty": a.specialty,
                                         "description": a.description,
                                         "topics": a.routing.topics,
                                     }
-                                    for a in candidates
+                                    for ref, a in catalog.items()
                                 ],
                             }
                         )
                     ),
                 ]
             )
-            return result.agent_id
+            candidate = catalog.get(result.agent_id)
+            return candidate.id if candidate else None
     except Exception:
         # El clasificador es opcional. Fallo del proveedor/configuración degrada
         # a aclaración/general; CancelledError sigue propagándose.

@@ -437,15 +437,13 @@ async def test_late_invalid_subbatch_cancels_siblings_without_caching_new_succes
     first_completed = asyncio.Event()
     slow_started = asyncio.Event()
     slow_cancelled = asyncio.Event()
-    first_key = service_module._key("Tomar 0 mg")
-    invalid_key = service_module._key("Tomar 2 mg")
 
     async def provider(messages):
-        first_id = json.loads(messages[1].content)["items"][0]["id"]
-        if first_id == first_key:
+        first_text = json.loads(messages[1].content)["items"][0]["text"]
+        if first_text.startswith("Inicial"):
             first_completed.set()
             return output_for(messages)
-        if first_id == invalid_key:
+        if first_text.startswith("Inválido"):
             await first_completed.wait()
             await slow_started.wait()
             result = output_for(messages)
@@ -462,7 +460,14 @@ async def test_late_invalid_subbatch_cancels_siblings_without_caching_new_succes
     with pytest.raises(TranslationRejectedError):
         await service.translate(
             ContentTranslationRequest.model_validate(
-                payload(*[f"Tomar {index} mg" for index in range(6)])
+                payload(
+                    *[
+                        f"{label} Tomar {index} mg"
+                        for index, label in enumerate(
+                            ["Inicial", "Inicial", "Inválido", "Inválido", "Lento", "Lento"]
+                        )
+                    ]
+                )
             )
         )
     assert slow_cancelled.is_set()

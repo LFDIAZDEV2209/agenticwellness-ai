@@ -11,6 +11,11 @@ def setup_logging(level: str | None = None) -> None:
     settings = get_settings()
     level = (level or settings.log_level).upper()
 
+    # Los SDK pueden escribir URLs y la representación de requests/responses.
+    for noisy in ("httpx", "httpcore", "urllib3", "openai", "anthropic", "langsmith"):
+        logging.getLogger(noisy).setLevel(logging.CRITICAL)
+    logging.getLogger("uvicorn.access").disabled = True
+
     root = logging.getLogger()
     if root.handlers:  # ya configurado
         root.setLevel(level)
@@ -25,11 +30,6 @@ def setup_logging(level: str | None = None) -> None:
     )
     root.addHandler(handler)
     root.setLevel(level)
-
-    # Silenciar logs ruidosos de librerías
-    for noisy in ("httpx", "httpcore", "urllib3", "openai", "anthropic"):
-        logging.getLogger(noisy).setLevel(logging.WARNING)
-
 
 def get_logger(name: str) -> logging.Logger:
     return logging.getLogger(name)
