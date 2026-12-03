@@ -331,6 +331,28 @@ async def test_embeddings_redact_before_tokenization_for_document_and_queries(pr
     assert seen == ["/v1/embeddings"] * 3
 
 
+def test_responses_api_image_url_string_is_preserved_with_vision_enabled(monkeypatch):
+    data_url = "data:image/png;base64,AAAA"
+    payload = {
+        "input": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "input_text", "text": MESSAGE},
+                    {"type": "input_image", "image_url": data_url},
+                ],
+            }
+        ]
+    }
+    clean = redact_provider_payload(payload)
+    assert_clean(clean)
+    assert clean["input"][0]["content"][1]["image_url"] == data_url
+
+    monkeypatch.setattr(get_settings(), "provider_privacy_block_remote_vision", True)
+    with pytest.raises(ProviderPrivacyError, match="provider_media_blocked"):
+        redact_provider_payload(payload)
+
+
 @pytest.mark.parametrize("supports_vita", [False, True])
 def test_voice_legacy_and_native_session_blocked_before_transport(monkeypatch, supports_vita):
     from app.api.routes import voice

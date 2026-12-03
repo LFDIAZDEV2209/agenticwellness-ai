@@ -80,7 +80,16 @@ _MEDIA_TYPES = {
 }
 _MEDIA_KEYS = {"imageurl", "inputaudio", "inputimage", "audio", "file"}
 _AUDIO_TYPES = {"audio", "inputaudio"}
-_MEDIA_DATA_KEYS = {"url", "data", "filedata", "imagedata", "audiodata", "videodata"}
+_MEDIA_DATA_KEYS = {
+    "url",
+    "imageurl",
+    "fileurl",
+    "data",
+    "filedata",
+    "imagedata",
+    "audiodata",
+    "videodata",
+}
 _DATA_URI = re.compile(r"(?i)data:[^,\s]+;base64,[a-z0-9+/=_-]+")
 _STABLE_IDS = {
     "id",
@@ -289,7 +298,12 @@ def _redact(
             result[key] = item
         elif protocol_tool and normalized == "id":
             result[key] = item
-        elif media and kind != "text" and normalized in _MEDIA_DATA_KEYS and isinstance(item, str):
+        elif (
+            (media or media_field)
+            and kind != "text"
+            and normalized in _MEDIA_DATA_KEYS
+            and isinstance(item, str)
+        ):
             # Las partes tipadas usan datos codificados o URLs de transporte del SDK.
             result[key] = item
         elif media and normalized == "filename":
