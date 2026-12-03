@@ -86,7 +86,7 @@ class UserMemoryService:
                 limit=self._max_context_memories,
             )
         except Exception:
-            logger.exception("No se pudo cargar la memoria de %s", user_id)
+            logger.warning("No se pudo cargar la memoria")
             return ""
 
         if not memories:
@@ -126,7 +126,7 @@ class UserMemoryService:
                 )
                 saved.append(fact)
             except Exception:
-                logger.exception("No se pudo guardar el hecho: %s", fact.content)
+                logger.warning("No se pudo guardar un hecho de memoria")
         return saved
 
     async def maybe_roll_summary(
@@ -172,7 +172,7 @@ class UserMemoryService:
                 dedupe_key="__resumen_rodante__",
             )
         except Exception:
-            logger.exception("No se pudo rotar el resumen de %s", user_id)
+            logger.warning("No se pudo rotar el resumen de memoria")
             return None
 
         logger.info("Resumen rodante actualizado para %s (%d msgs)", user_id, len(history))

@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.api.deps import get_db_session, get_graph
 from app.api.message_text import extract_message_text
+from app.api.provider_privacy import require_private_voice
 from app.api.routes.chat import _build_config, _check_rate_limit, _last_ai_message
 from app.api.schemas import ChatRequest
 from app.api.streaming import ClosingStreamingResponse as StreamingResponse
@@ -149,7 +150,10 @@ def _chunk(response_id: str, content: str | None = None, *, done=False) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-@router.post("/chat/completions", dependencies=[Depends(require_voice_service)])
+@router.post(
+    "/chat/completions",
+    dependencies=[Depends(require_voice_service), Depends(require_private_voice)],
+)
 async def completion(
     payload: CompletionRequest,
     http_request: Request,

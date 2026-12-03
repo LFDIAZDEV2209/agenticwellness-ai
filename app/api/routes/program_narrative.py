@@ -27,7 +27,7 @@ def get_narrative_model() -> BaseChatModel:
     try:
         return get_program_narrative_model()
     except ConfigError as exc:
-        logger.error("narrativa 503 detalle", exc_info=True)
+        logger.error("Narrativa no disponible: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Narrativa no disponible") from exc
 
 
@@ -49,13 +49,12 @@ async def assignment_narrative(
                 openai_model = get_chat_model(temperature=0.0, max_tokens=2048, provider="openai")
                 narratives = await generate_program_narrative(payload, openai_model)
             except Exception as retry_exc:
-                logger.error("narrativa 503 detalle", exc_info=True)
+                logger.error("Narrativa no disponible: %s", type(retry_exc).__name__)
                 raise HTTPException(
                     status_code=503, detail="Narrativa no disponible"
                 ) from retry_exc
             return ProgramNarrativeResponse(narratives=narratives)
-        logger.error("narrativa 503 detalle", exc_info=True)
+        logger.error("Narrativa no disponible: %s", type(exc).__name__)
         # No exponer datos del paciente ni errores del proveedor en la respuesta.
         raise HTTPException(status_code=503, detail="Narrativa no disponible") from exc
-    return ProgramNarrativeResponse(narratives=narratives)
     return ProgramNarrativeResponse(narratives=narratives)

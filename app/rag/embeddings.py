@@ -17,6 +17,8 @@ from collections import OrderedDict
 from threading import Lock
 from typing import Protocol
 
+from app.safety.provider_privacy import redact_text
+
 logger = logging.getLogger(__name__)
 
 # Solo recursos de proceso; nunca consultas, tokens de pacientes ni vectores.
@@ -65,14 +67,14 @@ class OpenAIEmbeddingsProvider:
         self.dimensions: int = 1536
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        return self._embeddings.embed_documents(texts)
+        return self._embeddings.embed_documents([redact_text(text) for text in texts])
 
     def embed_query(self, text: str) -> list[float]:
-        return self._embeddings.embed_query(text)
+        return self._embeddings.embed_query(redact_text(text))
 
     async def aembed_query(self, text: str) -> list[float]:
         """El retriever async debe poder cancelar el HTTP del proveedor."""
-        return await self._embeddings.aembed_query(text)
+        return await self._embeddings.aembed_query(redact_text(text))
 
 
 class HashEmbeddingsProvider:

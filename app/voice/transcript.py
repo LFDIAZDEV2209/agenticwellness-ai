@@ -9,9 +9,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from urllib.parse import quote
 
-import httpx
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langgraph.types import Overwrite
 
@@ -21,7 +19,6 @@ from app.vita.client import VitaAccessError, read_catalog
 from app.vita.locking import ThreadBusyError, thread_guard
 from app.voice.store import VitaVoiceSession, VoiceContextError, voice_store
 
-MAX_TRANSCRIPT_BYTES = 1_000_000
 MAX_ROWS = 500
 MAX_TEXT_CHARS = 8000
 
@@ -128,31 +125,8 @@ def parse_transcript(payload: object, record: VitaVoiceSession) -> VerifiedTrans
 
 
 async def fetch_transcript(record: VitaVoiceSession) -> VerifiedTranscript:
-    settings = get_settings()
-    if not settings.elevenlabs_api_key:
-        raise TranscriptUnavailableError("voice_transcript_unconfigured")
-    url = (
-        f"{settings.elevenlabs_base_url.rstrip('/')}/v1/convai/conversations/"
-        f"{quote(record.conversation_id, safe='')}"
-    )
-    async with (
-        httpx.AsyncClient(
-            timeout=min(settings.vita_transcript_sync_timeout, 3), follow_redirects=False
-        ) as client,
-        client.stream(
-            "GET",
-            url,
-            headers={"xi-api-key": settings.elevenlabs_api_key},
-        ) as response,
-    ):
-        if response.status_code != 200:
-            raise TranscriptUnavailableError("voice_transcript_upstream")
-        body = bytearray()
-        async for chunk in response.aiter_bytes():
-            body.extend(chunk)
-            if len(body) > MAX_TRANSCRIPT_BYTES:
-                raise TranscriptUnavailableError("voice_transcript_size")
-    return parse_transcript(json.loads(body), record)
+    # La URL remota correlacionaría una conversación existente con el paciente.
+    raise TranscriptUnavailableError("voice_transcript_privacy_unavailable")
 
 
 def _belongs(message: BaseMessage, session_id: str) -> bool:
@@ -233,7 +207,7 @@ async def sync_closed_thread(user_id: str, thread_id: str, graph) -> tuple[str, 
                     except TranscriptProcessingError:
                         statuses.append("processing")
                         continue
-                    except (TranscriptUnavailableError, httpx.HTTPError, ValueError):
+                    except (TranscriptUnavailableError, ValueError):
                         statuses.append("unavailable")
                         continue
                     snapshot = await graph.aget_state(config)

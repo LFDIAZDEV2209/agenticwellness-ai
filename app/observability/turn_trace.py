@@ -97,7 +97,6 @@ class TurnTrace:
             "tokens_in": self.tokens_in,
             "tokens_out": self.tokens_out,
             "error_code": self.error_code,
-            "execution_id": self.execution_id,
             "events": [
                 {
                     "kind": e.kind,

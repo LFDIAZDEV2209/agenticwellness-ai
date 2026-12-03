@@ -243,18 +243,7 @@ async def extract_attachment(
         raise
     except Exception as exc:
         # Proveedor caído, timeout, sin configuración o PDF dañado: no se inventa.
-        # Solo se registra el mensaje del proveedor: nunca contenido del archivo.
-        provider_detail = (
-            str(exc)[:240]
-            if type(exc).__name__ in {"AnthropicInvalidRequestError", "BadRequestError"}
-            else ""
-        )
-        logger.warning(
-            "vita_attachment_extraction_failed attachment=%s error=%s detail=%s",
-            attachment_id,
-            type(exc).__name__,
-            provider_detail,
-        )
+        logger.warning("vita_attachment_extraction_failed error=%s", type(exc).__name__)
         return ExtractedAttachment(attachment_id, row.kind, "unavailable", "none")
 
 

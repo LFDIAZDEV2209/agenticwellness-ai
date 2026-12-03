@@ -26,6 +26,7 @@ from pydantic import Field
 
 from app.api.deps import get_db_session, get_graph
 from app.api.main import create_app
+from app.api.provider_privacy import require_private_voice
 from app.api.routes import vita_voice
 from app.core.config import get_settings
 from app.graph.graph import build_graph
@@ -278,6 +279,7 @@ def rig(monkeypatch):
     resolver = AsyncMock(side_effect=resolve)
     monkeypatch.setattr(vita_voice, "resolve_turn", resolver)
     app = create_app()
+    app.dependency_overrides[require_private_voice] = lambda: None
     app.dependency_overrides[get_graph] = lambda: graph
     app.dependency_overrides[get_db_session] = FakeDbSession
     token = sign_context(SESSION_ID, int(store.record.expires_at.timestamp()), SECRET)

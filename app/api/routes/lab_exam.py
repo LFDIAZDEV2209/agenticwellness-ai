@@ -40,7 +40,7 @@ router = APIRouter(
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB límite post-compresión
 
 UNREADABLE_SUMMARY = (
-    "The document appears unreadable. Please upload a clearer scan or a text-based PDF."
+    "The document appears unreadable. Please upload a text-based PDF."
 )
 NO_METRICS_SUMMARY = "No lab values from the supported catalog were detected in this document."
 
@@ -313,8 +313,8 @@ def _extract_json(text: str) -> dict[str, Any]:
 @router.post("/lab-exam", response_model=LabExamResponse)
 async def extract_lab_exam(
     file: UploadFile = File(...),
-    patient_id: str = Form(...),
-    batch_id: str = Form(...),
+    patient_id: str | None = Form(None),
+    batch_id: str | None = Form(None),
     thread_id: str | None = Form(None),
     model: BaseChatModel = Depends(get_lab_exam_model),
 ) -> LabExamResponse:
@@ -348,8 +348,8 @@ async def extract_lab_exam(
         pdf_text = ""
         try:
             pdf_text = extract_text(filename if filename.endswith(".pdf") else "exam.pdf", content)
-        except DocumentExtractionError as exc:
-            logger.info("PDF sin texto extraíble directo, intentando fallback de imágenes: %s", exc)
+        except DocumentExtractionError:
+            logger.info("PDF sin texto extraíble directo")
 
         if pdf_text and pdf_text.strip():
             messages.append(
@@ -395,7 +395,7 @@ async def extract_lab_exam(
                     )
                 messages.append(HumanMessage(content=content_list))
             except Exception as exc:
-                logger.warning("Error extrayendo imágenes de PDF escaneado: %s", exc)
+                logger.warning("Error extrayendo imágenes de PDF: %s", type(exc).__name__)
                 return LabExamResponse(
                     readable=False,
                     summary=UNREADABLE_SUMMARY,

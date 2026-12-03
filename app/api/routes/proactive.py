@@ -87,14 +87,10 @@ async def proactive_message(
     try:
         await graph.aupdate_state(config, {"messages": [message]}, as_node="agent")
     except Exception as exc:
-        logger.exception(
-            "Error inyectando mensaje proactivo user=%s thread=%s",
-            payload.user_id,
-            thread_id,
-        )
+        logger.warning("Error inyectando mensaje proactivo: %s", type(exc).__name__)
         raise HTTPException(
             status_code=500,
-            detail=f"Error inyectando mensaje proactivo: {exc}",
+            detail="Error inyectando mensaje proactivo",
         ) from exc
 
     # Devuelve el id real persistido (re-leyendo el estado) para trazabilidad.
@@ -105,6 +101,6 @@ async def proactive_message(
         if messages:
             message_id = getattr(messages[-1], "id", None) or message_id
     except Exception:
-        logger.warning("No se pudo confirmar el id del mensaje proactivo", exc_info=True)
+        logger.warning("No se pudo confirmar el id del mensaje proactivo")
 
     return ProactiveMessageResponse(thread_id=thread_id, message_id=message_id)

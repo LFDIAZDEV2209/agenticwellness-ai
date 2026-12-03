@@ -12,6 +12,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from app.api.deps import get_graph
 from app.api.main import create_app
+from app.api.provider_privacy import require_private_voice
 from app.core.config import get_settings
 from app.graph.graph import build_graph
 from app.vita.client import VitaAccessError
@@ -115,20 +116,13 @@ def rig(monkeypatch):
     monkeypatch.setattr(transcript, "thread_guard", unlocked)
     state = SimpleNamespace(payload=provider_payload(), code=200, requests=[])
 
-    async def provider(request):
-        state.requests.append(request)
-        assert request.url.path == "/v1/convai/conversations/conv_reserved"
-        assert request.headers["xi-api-key"] == "synthetic-provider-key"
-        return httpx.Response(state.code, json=state.payload)
+    async def provider(record):
+        state.requests.append(record)
+        if state.code != 200:
+            raise transcript.TranscriptUnavailableError("voice_transcript_upstream")
+        return transcript.parse_transcript(state.payload, record)
 
-    monkeypatch.setattr(
-        transcript.httpx,
-        "AsyncClient",
-        lambda **kwargs: REAL_CLIENT(
-            **kwargs,
-            transport=httpx.MockTransport(provider),
-        ),
-    )
+    monkeypatch.setattr(transcript, "fetch_transcript", provider)
     return SimpleNamespace(
         app=app,
         graph=graph,
@@ -341,7 +335,7 @@ async def test_no_arbitrary_bot_import_from_client_body(rig):
     )
     assert response.status_code == 200 and "ARBITRARY_BOT_SECRET" not in response.text
     assert len(rig.provider.requests) == 1
-    assert rig.provider.requests[0].url.path.endswith("/conv_reserved")
+    assert rig.provider.requests[0].conversation_id == "conv_reserved"
     async with REAL_CLIENT(
         transport=httpx.ASGITransport(app=rig.app), base_url="http://ai.test"
     ) as client:
@@ -375,6 +369,7 @@ async def test_lock_contention_is_retryable_and_expired_session_can_sync(rig, mo
 async def test_old_client_stays_legacy_without_new_metadata_even_when_vita_flag_on(rig, supports):
     from app.voice import vita_session
 
+    rig.app.dependency_overrides[require_private_voice] = lambda: None
     settings = get_settings()
     rig.monkeypatch.setattr(settings, "voice_enabled", True)
     rig.monkeypatch.setattr(settings, "vita_voice_enabled", True)
@@ -412,6 +407,7 @@ async def test_old_client_stays_legacy_without_new_metadata_even_when_vita_flag_
 async def test_opted_in_legacy_client_gets_server_reserved_binding_without_context_token(rig):
     from app.voice import vita_session
 
+    rig.app.dependency_overrides[require_private_voice] = lambda: None
     settings = get_settings()
     rig.monkeypatch.setattr(settings, "voice_enabled", True)
     rig.monkeypatch.setattr(settings, "vita_voice_enabled", False)

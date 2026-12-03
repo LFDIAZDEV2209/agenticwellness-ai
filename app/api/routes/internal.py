@@ -203,11 +203,11 @@ async def ingest_document(
         )
     except DocumentExtractionError as exc:
         await session.rollback()
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail="Documento no extraíble") from exc
     except Exception as exc:
         await session.rollback()
-        logger.exception("Error indexando documento %s", payload.document_id)
-        raise HTTPException(status_code=500, detail=f"Error indexando documento: {exc}") from exc
+        logger.warning("Error indexando documento: %s", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Error indexando documento") from exc
 
     await session.commit()
 
@@ -271,5 +271,5 @@ async def generate_wellness_plan(
     except HTTPException:
         raise
     except Exception as exc:
-        logger.exception("Error generando plan de tipo %s", payload.type)
-        raise HTTPException(status_code=500, detail=f"Error generando plan: {exc}") from exc
+        logger.warning("Error generando plan: %s", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Error generando plan") from exc
