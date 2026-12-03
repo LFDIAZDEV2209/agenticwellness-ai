@@ -5,6 +5,8 @@ import re
 import unicodedata
 from contextvars import ContextVar
 
+from app.core.config import get_settings
+
 
 class ProviderPrivacyError(ValueError):
     """El contenido no tiene una representación redactable para el proveedor."""
@@ -76,7 +78,10 @@ _MEDIA_TYPES = {
     "base64",
     "fileurl",
 }
-_MEDIA_KEYS = _MEDIA_TYPES | {"filedata", "imagedata", "audiodata", "videodata", "datasource"}
+_MEDIA_KEYS = {"imageurl", "inputaudio", "inputimage", "audio", "file"}
+_AUDIO_TYPES = {"audio", "inputaudio"}
+_MEDIA_DATA_KEYS = {"url", "data", "filedata", "imagedata", "audiodata", "videodata"}
+_DATA_URI = re.compile(r"(?i)data:[^,\s]+;base64,[a-z0-9+/=_-]+")
 _STABLE_IDS = {
     "id",
     "userid",
@@ -173,8 +178,7 @@ def redact_text(value: str) -> str:
     value = "".join(char for char in value if unicodedata.category(char) != "Cf")
     for identifier in _known_identifiers.get():
         value = re.sub(re.escape(identifier), "[ID]", value, flags=re.I)
-    if re.search(r"(?i)data:[^,\s]+;base64,", value):
-        raise ProviderPrivacyError("provider_media_blocked")
+    value = _DATA_URI.sub("[ARCHIVO ADJUNTO]", value)
     if _JSON_START.match(value):
         try:
             parsed = json.loads(value)
@@ -202,20 +206,43 @@ def redact_text(value: str) -> str:
     return _NAME_INTRO.sub("[NOMBRE]", value)
 
 
-def _redact(value, *, embedded: bool = False, schema: bool = False, clinical_names: bool = False):
+def _check_media_policy(kind: str) -> None:
+    settings = get_settings()
+    blocked = (
+        settings.provider_privacy_block_external_voice
+        if kind in _AUDIO_TYPES
+        else settings.provider_privacy_block_remote_vision
+    )
+    if blocked:
+        raise ProviderPrivacyError("provider_media_blocked")
+
+
+def _redact(
+    value,
+    *,
+    embedded: bool = False,
+    schema: bool = False,
+    clinical_names: bool = False,
+    media: bool = False,
+):
     if isinstance(value, str):
         return redact_text(value)
     if isinstance(value, list):
         return [
-            _redact(item, embedded=embedded, schema=schema, clinical_names=clinical_names)
+            _redact(
+                item, embedded=embedded, schema=schema, clinical_names=clinical_names, media=media
+            )
             for item in value
         ]
     if not isinstance(value, dict):
         return value
 
     kind = value.get("type")
-    if not schema and isinstance(kind, str) and _key(kind) in _MEDIA_TYPES:
-        raise ProviderPrivacyError("provider_media_blocked")
+    if not schema and not embedded and not media and isinstance(kind, str):
+        kind_key = _key(kind)
+        if kind_key in _MEDIA_TYPES:
+            _check_media_policy(kind_key)
+            media = True
     protocol_tool = not embedded and (
         (
             isinstance(kind, str)
@@ -232,8 +259,9 @@ def _redact(value, *, embedded: bool = False, schema: bool = False, clinical_nam
     result = {}
     for key, item in value.items():
         normalized = _key(key)
-        if not schema and normalized in _MEDIA_KEYS:
-            raise ProviderPrivacyError("provider_media_blocked")
+        media_field = not schema and not embedded and normalized in _MEDIA_KEYS
+        if media_field and not media:
+            _check_media_policy(normalized)
         references = tool_references.get() or {}
         if (
             embedded
@@ -261,6 +289,11 @@ def _redact(value, *, embedded: bool = False, schema: bool = False, clinical_nam
             result[key] = item
         elif protocol_tool and normalized == "id":
             result[key] = item
+        elif media and kind != "text" and normalized in _MEDIA_DATA_KEYS and isinstance(item, str):
+            # Las partes tipadas usan datos codificados o URLs de transporte del SDK.
+            result[key] = item
+        elif media and normalized == "filename":
+            result[key] = "attachment.pdf"
         else:
             result[redact_text(key) if embedded else key] = _redact(
                 item,
@@ -281,6 +314,7 @@ def _redact(value, *, embedded: bool = False, schema: bool = False, clinical_nam
                     }
                 ),
                 clinical_names=embedded and normalized in _CLINICAL_NAMES,
+                media=media or media_field,
             )
     return result
 

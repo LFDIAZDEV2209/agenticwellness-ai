@@ -14,7 +14,6 @@ from app.agents.prompts import (
     patient_voice_identities,
 )
 from app.api.main import create_app
-from app.api.provider_privacy import require_private_voice
 from app.core.config import get_settings
 from app.voice import client as voice_client
 
@@ -65,15 +64,8 @@ def _transport(monkeypatch, handler):
     monkeypatch.setattr(voice_client.httpx, "AsyncClient", PatchedClient)
 
 
-def _legacy_app():
-    app = create_app()
-    # Pruebas de la integraci?n anterior con transporte simulado.
-    app.dependency_overrides[require_private_voice] = lambda: None
-    return app
-
-
 def _post(language="es", headers=HEADERS):
-    with TestClient(_legacy_app()) as client:
+    with TestClient(create_app()) as client:
         return client.post(URL, json={"user_id": "u-test", "language": language}, headers=headers)
 
 
@@ -119,7 +111,7 @@ def test_provider_url_only_response_starts_linked_legacy_session(monkeypatch):
         )
 
     _transport(monkeypatch, handler)
-    with TestClient(_legacy_app()) as client:
+    with TestClient(create_app()) as client:
         response = client.post(
             URL,
             json={

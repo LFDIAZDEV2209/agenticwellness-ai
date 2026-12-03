@@ -145,6 +145,23 @@ def test_successful_extraction(test_app, fake_model_success):
         assert "glucosa" in body["summary"].lower()
 
 
+def test_remote_vision_flag_returns_503_before_invoking_model(
+    test_app,
+    fake_model_unreadable,
+    monkeypatch,
+):
+    monkeypatch.setattr(get_settings(), "provider_privacy_block_remote_vision", True)
+    with TestClient(test_app) as client:
+        res = client.post(
+            "/chat/lab-exam",
+            headers=HEADERS,
+            files={"file": ("exam.jpg", b"fake-jpeg-content", "image/jpeg")},
+        )
+    assert res.status_code == 503
+    assert res.json() == {"detail": "remote_vision_privacy_unavailable"}
+    assert not fake_model_unreadable.invoked_with
+
+
 def test_unreadable_or_corrupt_document_flagged(test_app, fake_model_unreadable):
     """Documento ilegible o corrupto retorna readable=False y metrics=[]."""
     test_app.dependency_overrides[get_lab_exam_model] = lambda: fake_model_unreadable

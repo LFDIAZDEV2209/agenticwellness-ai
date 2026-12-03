@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     api_prefix: str = "/api/v1"
 
+    provider_privacy_block_external_voice: bool = False
+    provider_privacy_block_remote_vision: bool = False
+
     # LLM — proveedor por defecto: "anthropic" | "openai"
     llm_provider: str = "anthropic"
     # Sampling global OMITIDO por defecto: los modelos thinking de Anthropic

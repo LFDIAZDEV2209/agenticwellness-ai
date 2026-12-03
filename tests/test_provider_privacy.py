@@ -207,7 +207,16 @@ async def test_tool_reference_is_resolved_only_inside_server(provider_settings):
 
 @pytest.mark.parametrize("provider", ["openai", "anthropic"])
 @pytest.mark.parametrize("media_type", ["image_url", "input_audio", "file"])
-async def test_multimodal_inputs_never_reach_transport(provider_settings, provider, media_type):
+async def test_block_flags_stop_multimodal_transport(
+    provider_settings,
+    monkeypatch,
+    provider,
+    media_type,
+):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "provider_privacy_block_remote_vision", True)
+    monkeypatch.setattr(settings, "provider_privacy_block_external_voice", True)
+
     def reject(_request):
         pytest.fail("A binary payload reached the provider transport")
 
@@ -228,6 +237,56 @@ async def test_multimodal_inputs_never_reach_transport(provider_settings, provid
             await model.ainvoke(
                 [HumanMessage(content=[{"type": "text", "text": MESSAGE}, media[media_type]])]
             )
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+async def test_vision_http_preserves_image_and_redacts_text_by_default(
+    provider_settings,
+    monkeypatch,
+    provider,
+    blocked,
+):
+    settings = get_settings()
+    assert not settings.provider_privacy_block_remote_vision
+    if blocked:
+        monkeypatch.setattr(settings, "provider_privacy_block_remote_vision", True)
+    seen = []
+
+    def transport(request):
+        body = json.loads(request.content)
+        assert_clean(body)
+        assert "AAAA" in request.content.decode()
+        seen.append(body)
+        if provider == "openai":
+            return _openai_reply()
+        return httpx.Response(
+            200,
+            json={
+                "id": "mock",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-test",
+                "content": [{"type": "text", "text": "OK"}],
+                "stop_reason": "end_turn",
+                "usage": {"input_tokens": 1, "output_tokens": 1},
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
+        model = _model_for_http(provider, http)
+        message = HumanMessage(
+            content=[
+                {"type": "text", "text": MESSAGE},
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}},
+            ]
+        )
+        if blocked:
+            with pytest.raises(ProviderPrivacyError, match="provider_media_blocked"):
+                await model.ainvoke([message])
+        else:
+            await model.ainvoke([message])
+    assert len(seen) == (0 if blocked else 1)
 
 
 async def test_embeddings_redact_before_tokenization_for_document_and_queries(provider_settings):
@@ -276,6 +335,8 @@ async def test_embeddings_redact_before_tokenization_for_document_and_queries(pr
 def test_voice_legacy_and_native_session_blocked_before_transport(monkeypatch, supports_vita):
     from app.api.routes import voice
 
+    monkeypatch.setattr(get_settings(), "provider_privacy_block_external_voice", True)
+
     async def reject(*args, **kwargs):
         pytest.fail("voice provider contacted")
 
@@ -296,7 +357,8 @@ def test_voice_legacy_and_native_session_blocked_before_transport(monkeypatch, s
     assert response.json() == {"detail": "voice_privacy_unavailable"}
 
 
-async def test_transcript_provider_conversation_id_cannot_be_sent():
+async def test_external_voice_flag_blocks_transcript_download(monkeypatch):
+    monkeypatch.setattr(get_settings(), "provider_privacy_block_external_voice", True)
     with pytest.raises(TranscriptUnavailableError, match="privacy_unavailable"):
         await fetch_transcript(
             SimpleNamespace(conversation_id=CAPTURE["metadata"]["conversation_id"])
@@ -390,9 +452,10 @@ async def test_classification_sends_alias_and_resolves_to_authorized_agent(
     assert seen == ["agent_1"]
 
 
-def test_existing_voice_callback_cannot_send_conversation_text():
+def test_external_voice_flag_blocks_existing_voice_callback(monkeypatch):
     from app.api.routes.vita_voice import require_voice_service
 
+    monkeypatch.setattr(get_settings(), "provider_privacy_block_external_voice", True)
     app = create_app()
     app.dependency_overrides[require_voice_service] = lambda: None
     with TestClient(app) as client:

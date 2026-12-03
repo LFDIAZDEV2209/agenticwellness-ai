@@ -25,6 +25,7 @@ from pypdf import PdfReader
 
 from app.api.schemas import LabExamMetric, LabExamResponse, NarrateRequest, NarrateResponse
 from app.api.security import require_internal_key
+from app.core.config import get_settings
 from app.core.errors import ConfigError
 from app.llm.factory import get_chat_model
 from app.rag.extract import DocumentExtractionError, extract_text
@@ -40,7 +41,7 @@ router = APIRouter(
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB límite post-compresión
 
 UNREADABLE_SUMMARY = (
-    "The document appears unreadable. Please upload a text-based PDF."
+    "The document appears unreadable. Please upload a clearer scan or a text-based PDF."
 )
 NO_METRICS_SUMMARY = "No lab values from the supported catalog were detected in this document."
 
@@ -341,6 +342,9 @@ async def extract_lab_exam(
         or filename.lower().endswith(".pdf")
         or content.startswith(b"%PDF-")
     )
+    block_vision = get_settings().provider_privacy_block_remote_vision
+    if not is_pdf and block_vision:
+        raise HTTPException(status_code=503, detail="remote_vision_privacy_unavailable")
 
     messages = [SystemMessage(content=SYSTEM_PROMPT)]
 
@@ -358,6 +362,8 @@ async def extract_lab_exam(
                 )
             )
         else:
+            if block_vision:
+                raise HTTPException(status_code=503, detail="remote_vision_privacy_unavailable")
             # Fallback para PDFs escaneados: extraer imágenes de las páginas
             try:
                 reader = PdfReader(io.BytesIO(content))

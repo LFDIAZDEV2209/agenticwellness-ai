@@ -3,10 +3,13 @@
 from fastapi import HTTPException
 from langsmith import tracing_context
 
+from app.core.config import get_settings
+
 
 async def require_private_voice() -> None:
     # El SDK móvil entrega voz cruda a ElevenLabs antes de invocar el LLM propio.
-    raise HTTPException(status_code=503, detail="voice_privacy_unavailable")
+    if get_settings().provider_privacy_block_external_voice:
+        raise HTTPException(status_code=503, detail="voice_privacy_unavailable")
 
 
 class DisablePromptTracing:
