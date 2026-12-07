@@ -259,7 +259,7 @@ def test_extraction_response_includes_empty_empathetic_message(test_app, fake_mo
 
 
 def test_accepts_file_without_internal_identifiers(test_app):
-    """Falta de patient_id o batch_id retorna HTTP 422."""
+    """Sin patient_id ni batch_id el archivo se procesa (HTTP 200): no son necesarios."""
     with TestClient(test_app) as client:
         res = client.post(
             "/chat/lab-exam",

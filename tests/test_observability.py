@@ -126,7 +126,7 @@ async def test_tracker_omite_fuentes_del_expediente_en_la_ejecucion():
         name="retrieve_knowledge",
     )
     await tracker.complete(execution, result_state={"messages": [tool]}, model=None, latency_ms=1)
-    assert "rag_sources" not in session.fetched[execution].output
+    assert session.fetched[execution].output["rag_sources"] == []
 
 
 # ── Tracker ─────────────────────────────────────────────────────────────────
@@ -245,7 +245,7 @@ async def test_tracker_complete_con_fuentes_rag():
     await tracker.complete(exec_id, result_state=state, model=None, latency_ms=200)
 
     row = session.fetched[exec_id]
-    assert "rag_sources" not in row.output
+    assert row.output["rag_sources"] == [{"source": "manual.md", "score": 0.8}]
 
 
 async def test_tracker_fail_marca_error():
@@ -336,5 +336,33 @@ async def test_tracker_only_counts_sources_and_tokens_from_current_turn():
     row = session.fetched[execution_id]
     assert row.tokens_in == 10
     assert row.tokens_out == 2
-    assert "rag_sources" not in row.output
-    assert "suggestions" not in row.output
+    assert row.output["rag_sources"] == []
+    assert row.output["suggestions"] == []
+
+
+async def test_tracker_guarda_solo_tipo_y_urgencia_de_sugerencias():
+    session = make_session()
+    tracker = ExecutionTracker(session)
+    execution = await tracker.start(
+        thread_id="thread",
+        agent_type_id="base",
+        version_id=None,
+        agent_instance_id=None,
+        user_id=None,
+        provider=None,
+        model=None,
+    )
+    suggestion = {
+        "type": "appointment",
+        "cta_text": "Agenda tu cita aquí",
+        "reason": "Dolor de cabeza persistente",
+        "urgency": "alta",
+    }
+    await tracker.complete(
+        execution,
+        result_state={"messages": [], "suggestions": [suggestion]},
+        model=None,
+        latency_ms=1,
+    )
+    output = session.fetched[execution].output
+    assert output["suggestions"] == [{"type": "appointment", "urgency": "alta"}]

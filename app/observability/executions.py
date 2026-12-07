@@ -1,6 +1,7 @@
 """Observabilidad: registro de ejecuciones del grafo en `ai.agent_executions`.
 
-Registra agente, versión, proveedor, herramientas, latencia y consumo. Las
+Registra agente, versión, proveedor, herramientas, fuentes del programa, tipo de
+sugerencias, latencia y consumo. Las
 claves del hilo y del usuario sirven únicamente a consultas internas y
 feedback. El contenido del turno pertenece al historial autorizado.
 """
@@ -134,6 +135,19 @@ class ExecutionTracker:
         execution.status = _STATUS_OK
         output: dict = {
             "tools_used": result_state.get("tools_used", []),
+            # Fuentes del programa (KB del agente); las del expediente quedan fuera.
+            "rag_sources": [
+                source
+                for source in extract_rag_sources(messages)
+                if source.get("origin") != "patient"
+            ],
+            # El motivo de la sugerencia lo redacta el modelo a partir del turno: solo
+            # se conservan tipo y urgencia.
+            "suggestions": [
+                {"type": item.get("type"), "urgency": item.get("urgency")}
+                for item in result_state.get("suggestions", [])
+                if isinstance(item, dict)
+            ],
             "provider": result_state.get("provider") or model,
             "model": model or result_state.get("provider"),
         }

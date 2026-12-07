@@ -388,3 +388,18 @@ async def test_resumen_rodante_aislado_por_usuario():
 
     assert not await svc.get_summary(user_id=USER_B, agent_type_id=AGENT_DOC)
     assert await svc.get_summary(user_id=USER_A, agent_type_id=AGENT_DOC)
+
+
+async def test_log_de_resumen_rodante_no_incluye_user_id(caplog):
+    caplog.set_level("INFO", logger="app.memory.service")
+    svc = make_service(FakeSession(), summarizer=FakeSummarizer(text="resumen"))
+
+    await svc.maybe_roll_summary(
+        user_id=USER_A,
+        agent_type_id=AGENT_DOC,
+        agent_instance_id=None,
+        history=[f"mensaje {i}" for i in range(8)],
+    )
+
+    assert "Resumen rodante actualizado (8 msgs)" in caplog.text
+    assert USER_A not in caplog.text

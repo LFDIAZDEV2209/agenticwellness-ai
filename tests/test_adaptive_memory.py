@@ -271,3 +271,26 @@ async def test_save_feedback_persiste():
 
     assert fb.rating == 4
     assert len(session.feedback) == 1
+
+
+async def test_logs_de_feedback_y_experiencia_no_incluyen_ids_ni_texto(caplog):
+    caplog.set_level("INFO", logger="app.memory.adaptive")
+    svc = make_service(FakeSession())
+
+    await svc.save_feedback(
+        thread_id="thread-privado-1",
+        execution_id="execution-privada-1",
+        rating=4,
+        user_id="user-privado-1",
+    )
+    await svc.save_experience(
+        agent_type_id=AGENT_DOC,
+        version_id="v1",
+        trigger="Me llamo Lucía y tengo diabetes",
+        response="Prioriza alimentos de bajo índice glucémico.",
+        rating=5,
+    )
+
+    assert "Feedback 4/5 registrado" in caplog.text
+    for private in ("thread-privado-1", "execution-privada-1", "user-privado-1", "Lucía"):
+        assert private not in caplog.text

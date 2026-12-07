@@ -175,7 +175,7 @@ class UserMemoryService:
             logger.warning("No se pudo rotar el resumen de memoria")
             return None
 
-        logger.info("Resumen rodante actualizado para %s (%d msgs)", user_id, len(history))
+        logger.info("Resumen rodante actualizado (%d msgs)", len(history))
         return summary_text
 
     async def get_summary(
