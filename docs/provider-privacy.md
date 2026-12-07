@@ -58,6 +58,17 @@ MockTransport. La solicitud redactada conserva el contexto clínico.
 
 > Nombre: [NOMBRE]; correo: [EMAIL]; teléfono: [TELÉFONO]; [DIRECCIÓN]; documento: [ID]; ID de cuenta: [ID]. Tengo diabetes tipo 2 y glucosa en ayunas de 120 mg/dL.
 
+La redacción prioriza no alterar el texto clínico. Los números sin etiqueta
+solo se tratan como teléfono con forma de teléfono (prefijo `+`, móvil 3xx,
+fijo 60x, `(xxx) xxx-xxxx`, `xxx-xxx-xxxx`), igual que el backend; series de
+medidas, decimales, fechas con puntos y montos pasan intactos. Los nombres se
+detectan tras etiquetas explícitas (`Nombre:`, `Apellidos:`) o tras
+`Paciente:`/`User:` solo con 2-4 palabras capitalizadas, y se cortan en la
+siguiente etiqueta, en dos espacios o tab, o en una palabra en minúscula. La
+salida se normaliza en NFC (no NFKC) y se eliminan caracteres invisibles de
+formato salvo el ZWJ dentro de emojis. Todos los patrones están acotados y su
+costo es lineal con el largo del texto.
+
 El texto libre puede contener nombres sin contexto, domicilios atípicos,
 datos ofuscados y combinaciones de atributos clínicos reidentificables. La
 redacción léxica requiere validación adicional antes de certificar

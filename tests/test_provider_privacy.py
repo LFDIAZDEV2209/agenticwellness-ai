@@ -492,3 +492,142 @@ def test_external_voice_flag_blocks_existing_voice_callback(monkeypatch):
         )
     assert response.status_code == 503
     assert response.json() == {"detail": "voice_privacy_unavailable"}
+
+
+# ── Regresiones de la revisión: sobre-redacción y encabezados de laboratorio ──
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "Paciente: JUAN PEREZ GOMEZ   Edad: 45 años   Sexo: M",
+            "Paciente: [NOMBRE]   Edad: 45 años   Sexo: M",
+        ),
+        (
+            "Nombre: María López Ruiz Identificación: 1020304050",
+            "Nombre: [NOMBRE] Identificación: [ID]",
+        ),
+        ("PACIENTE:\tANA MARÍA DE LA CRUZ\tEdad: 30", "PACIENTE: [NOMBRE]\tEdad: 30"),
+        ("Paciente: Juan Pérez Edad: 45", "Paciente: [NOMBRE] Edad: 45"),
+        (
+            "Nombres: Lucía Fernanda; Apellidos: Pérez Gómez",
+            "Nombres: [NOMBRE]; Apellidos: [NOMBRE]",
+        ),
+    ],
+)
+def test_names_in_lab_report_headers_are_redacted(text, expected):
+    assert redact_text(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Mi celular es 3053924819", "Mi celular es [TELÉFONO]"),
+        ("Llamar al 305 392 4819", "Llamar al [TELÉFONO]"),
+        ("Fijo (601) 234-5678", "Fijo [TELÉFONO]"),
+        ("Fijo 601 234 5678", "Fijo [TELÉFONO]"),
+        ("Office (212) 555-0199", "Office [TELÉFONO]"),
+        ("Office 212-555-0199 or 212.555.0199", "Office [TELÉFONO] or [TELÉFONO]"),
+        ("WhatsApp +57 305 392 4819", "WhatsApp [TELÉFONO]"),
+        ("teléfono: 2345678", "teléfono: [TELÉFONO]"),
+        ("Tel. 4 23 45 67", "Tel. [TELÉFONO]"),
+        ("my phone is 555 0199 123", "my phone is [TELÉFONO]"),
+    ],
+)
+def test_phone_shapes_and_labeled_phones_are_redacted(text, expected):
+    assert redact_text(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Hemoglobina 14.2 12.0 16.0 g/dL",
+        "TSH 2.15 0.27 4.20",
+        "Examen del 15.03.2024",
+        "Glucosa en ayunas: 120 110 95",
+        "User: Tengo dolor de cabeza desde ayer.",
+        "Paciente: refiere mareo y náuseas.",
+        "Ten en cuenta 3 tomas al día",
+        "Inyectar 10 cc 2 veces al día",
+        "I am Type 2 diabetic",
+        "Soy Tipo 2 y tomo metformina",
+        "User: Hola Vita, ¿qué puedo desayunar?",
+    ],
+)
+def test_reviewed_clinical_phrases_reach_the_model_unchanged(text):
+    assert redact_text(text) == text
+
+
+def test_patient_scope_system_prompt_is_unchanged():
+    from app.agents.prompts import PATIENT_SCOPE_POLICY
+
+    assert PATIENT_SCOPE_POLICY.startswith("VITA PATIENT SCOPE")
+    assert redact_text(PATIENT_SCOPE_POLICY) == PATIENT_SCOPE_POLICY
+
+
+ORDINARY_CLINICAL_TEXT = [
+    # Filas de tablas de laboratorio y rangos de referencia.
+    "Hemoglobina 14.2 12.0 16.0 g/dL",
+    "Glucosa  98  70 - 100  mg/dL",
+    "Colesterol total\t210\t< 200\tmg/dL",
+    "Cl 98-106 mmol/L",
+    "Leucocitos 7.500 4.500 11.000 /mm3",
+    "Plaquetas 250000 150000 450000",
+    "TSH 2.15 0.27 4.20 uUI/mL",
+    "HbA1c 6.8 % (4.0 - 5.6)",
+    # Fechas.
+    "Examen del 15.03.2024",
+    "Control el 2026-12-03 y el 03/12/2026",
+    "Toma 03 12 2026 a las 08:30",
+    # Dosis y pautas.
+    "Metformina 850 mg cada 12 horas",
+    "Insulina glargina 10 UI 1 vez al día",
+    "Inyectar 10 cc 2 veces al día",
+    "½ tableta en ayunas; vitamina D 50 µg",
+    "Ten en cuenta 3 tomas al día",
+    # Signos vitales y antropometría.
+    "Presión 120/80 mmHg, FC 72 lpm, SpO2 98 %",
+    "Peso 72.5 kg, talla 1.70 m, IMC 25.1 kg/m²",
+    "Temperatura 36.8 °C",
+    # Síntomas en español e inglés.
+    "Tengo dolor de cabeza desde ayer y mareo al levantarme.",
+    "Paciente: refiere mareo y náuseas.",
+    "I have had chest pain for 2 days and my blood sugar was 180.",
+    "I am Type 2 diabetic and take 500 mg twice a day.",
+    "Corrí una carrera de 10 km y luego caminé 30 minutos.",
+    "Had 2 abdominal CT scans last year.",
+    # Montos.
+    "La consulta costó 12.500.000 pesos",
+    "Copago de $ 45.000 y cuota de 1,250.50 USD",
+    # Mensajes con emojis.
+    "Me siento mejor hoy \U0001f44d\U0001f3fd y mi familia "
+    "\U0001f468\u200d\U0001f469\u200d\U0001f467 también",
+]
+
+
+@pytest.mark.parametrize("text", ORDINARY_CLINICAL_TEXT)
+def test_ordinary_clinical_text_passes_unchanged(text):
+    assert redact_text(text) == text
+
+
+def test_unicode_output_is_not_compatibility_folded_but_hidden_chars_are_removed():
+    dose = "\u00bd tableta, 50 \u00b5g, IMC 24 kg/m\u00b2"
+    assert redact_text(dose) == dose
+    family = "\U0001f468\u200d\U0001f469\u200d\U0001f467"
+    assert redact_text(family) == family
+    # El ZWJ fuera de emojis y los espacios de ancho cero sí se eliminan.
+    assert redact_text("lu\u200bcia@exa\u200dmple.com") == "[EMAIL]"
+    assert redact_text("Paci\u200bente") == "Paciente"
+    # La forma descompuesta sale compuesta (NFC).
+    assert redact_text("Luci\u0301a") == "Luc\u00eda"
+
+
+@pytest.mark.parametrize("unit", ["a", "1", "A", "a.", "1 ", "Aa ", "x@", "1-", "Nombre: A "])
+def test_redaction_is_linear_on_long_unbroken_text(unit):
+    import time
+
+    text = unit * (200_000 // len(unit))
+    started = time.perf_counter()
+    redact_text(text)
+    assert time.perf_counter() - started < 1.0
