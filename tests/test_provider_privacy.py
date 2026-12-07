@@ -1,4 +1,5 @@
 import json
+from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -32,6 +33,13 @@ PII = (
     *CAPTURE["metadata"].values(),
 )
 CLINICAL = "diabetes tipo 2 y glucosa en ayunas de 120 mg/dL"
+
+# Compatibilidad con el SDK local (httpx) y el de producción (httpx2).
+anthropic_httpx = (
+    httpx
+    if issubclass(anthropic.DefaultAsyncHttpxClient, httpx.AsyncClient)
+    else import_module("httpx2")
+)
 
 
 def assert_clean(payload):
@@ -238,7 +246,8 @@ async def test_block_flags_stop_multimodal_transport(
     def reject(_request):
         pytest.fail("A binary payload reached the provider transport")
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(reject)) as http:
+    sdk_http = anthropic_httpx if provider == "anthropic" else httpx
+    async with sdk_http.AsyncClient(transport=sdk_http.MockTransport(reject)) as http:
         model = _model_for_http(provider, http)
         media = {
             "image_url": {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}},
@@ -270,6 +279,7 @@ async def test_vision_http_preserves_image_and_redacts_text_by_default(
     if blocked:
         monkeypatch.setattr(settings, "provider_privacy_block_remote_vision", True)
     seen = []
+    sdk_http = anthropic_httpx if provider == "anthropic" else httpx
 
     def transport(request):
         body = json.loads(request.content)
@@ -278,7 +288,7 @@ async def test_vision_http_preserves_image_and_redacts_text_by_default(
         seen.append(body)
         if provider == "openai":
             return _openai_reply()
-        return httpx.Response(
+        return sdk_http.Response(
             200,
             json={
                 "id": "mock",
@@ -291,7 +301,7 @@ async def test_vision_http_preserves_image_and_redacts_text_by_default(
             },
         )
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
+    async with sdk_http.AsyncClient(transport=sdk_http.MockTransport(transport)) as http:
         model = _model_for_http(provider, http)
         message = HumanMessage(
             content=[
@@ -385,7 +395,7 @@ def test_voice_legacy_and_native_session_blocked_before_transport(monkeypatch, s
     with TestClient(create_app()) as client:
         response = client.post(
             "/internal/voice/session",
-            headers={"X-Internal-Key": "test-internal-key"},
+            headers={"X-Internal-Key": get_settings().internal_api_key},
             json={
                 "user_id": CAPTURE["user"],
                 "patient_id": CAPTURE["metadata"]["patient_id"],
@@ -419,7 +429,7 @@ async def test_program_fallback_reapplies_redaction_and_does_not_log_error_body(
         assert_clean(body)
         seen.append(request.url.host)
         if request.url.host == "anthropic.test":
-            return httpx.Response(
+            return anthropic_httpx.Response(
                 400,
                 json={
                     "type": "error",
@@ -431,20 +441,23 @@ async def test_program_fallback_reapplies_redaction_and_does_not_log_error_body(
             )
         return _openai_reply(json.dumps({"es": "Narrativa", "en": "Narrative"}))
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
+    async with (
+        anthropic_httpx.AsyncClient(transport=anthropic_httpx.MockTransport(transport)) as claude,
+        httpx.AsyncClient(transport=httpx.MockTransport(transport)) as openai,
+    ):
         app = create_app()
         app.dependency_overrides[program_narrative.get_narrative_model] = lambda: _model_for_http(
-            "anthropic", http
+            "anthropic", claude
         )
         monkeypatch.setattr(
-            program_narrative, "get_chat_model", lambda **_: _model_for_http("openai", http)
+            program_narrative, "get_chat_model", lambda **_: _model_for_http("openai", openai)
         )
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://ai.test"
         ) as caller:
             response = await caller.post(
                 "/internal/program/assignment-narrative",
-                headers={"X-Internal-Key": "test-internal-key"},
+                headers={"X-Internal-Key": get_settings().internal_api_key},
                 json={
                     "profile_snapshot": {
                         "account_id": CAPTURE["user"],
