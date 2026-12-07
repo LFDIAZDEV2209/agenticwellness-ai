@@ -665,3 +665,15 @@ def test_redaction_is_linear_on_long_unbroken_text(unit):
     started = time.perf_counter()
     redact_text(text)
     assert time.perf_counter() - started < 1.0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Mi cédula es 1.020.304.050", "Mi cédula es [ID]"),
+        ("my passport is AB123456", "my passport is [ID]"),
+        ("documento no. 84123917", "documento no. [ID]"),
+    ],
+)
+def test_id_label_followed_by_copula_is_redacted(text, expected):
+    assert redact_text(text) == expected
