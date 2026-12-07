@@ -276,8 +276,7 @@ def build_turn_context(extracted: Sequence[ExtractedAttachment]) -> AttachmentTu
             if neutral.injection_detected:
                 header += " aviso=instrucciones_embebidas_neutralizadas"
                 logger.warning(
-                    "vita_attachment_injection_detected attachment=%s patterns=%s",
-                    item.attachment_id,
+                    "vita_attachment_injection_detected patterns=%s",
                     ",".join(neutral.patterns),
                 )
         blocks.append(wrap_data_block(nonce=nonce, index=index, header=header, body=body))

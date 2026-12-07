@@ -19,7 +19,13 @@ redactan antes de tokenizar. El proveedor hash se ejecuta en local.
 Los IDs del sobre interno sirven a autorización, historial y deduplicación.
 El proveedor no recibe sus valores. Para seleccionar un documento o una toma,
 el modelo recibe un alias aleatorio por invocación. La resolución vive en
-memoria y verifica qué herramienta recibió ese alias antes de usarlo.
+memoria y verifica qué herramienta recibió ese alias antes de usarlo. Los
+resultados de listado y lectura de documentos ocultan el título libre, que
+puede contener el nombre del paciente. El tipo, la fecha y el estado se
+conservan para distinguir los documentos. No se puede elegir por título.
+En las referencias RAG del expediente, la copia que llega al proveedor usa
+un título neutro y omite los encabezados originales. Las citas internas
+autorizadas conservan sus datos.
 
 Las nuevas ejecuciones guardan estado, duración, uso y códigos de error.
 Las claves relacionales permanecen en la base interna para historial y
@@ -62,14 +68,13 @@ La redacción prioriza no alterar el texto clínico. Los números sin etiqueta
 solo se tratan como teléfono con forma de teléfono (prefijo `+`, móvil 3xx,
 fijo 60x, `(xxx) xxx-xxxx`, `xxx-xxx-xxxx`), igual que el backend; series de
 medidas, decimales, fechas con puntos y montos pasan intactos. Los nombres se
-detectan tras etiquetas explícitas (`Nombre:`, `Apellidos:`) o tras
-`Paciente:`/`User:` solo con 2-4 palabras capitalizadas, y se cortan en la
-siguiente etiqueta, en dos espacios o tab, o en una palabra en minúscula. La
+detectan tras etiquetas explícitas (`Nombre:`, `Apellidos:`), que aceptan
+minúsculas en campos delimitados, o tras `Paciente:`/`User:` con dos o más
+palabras capitalizadas. Una tabulación o la siguiente etiqueta corta el nombre. La
 salida se normaliza en NFC (no NFKC) y se eliminan caracteres invisibles de
 formato salvo el ZWJ dentro de emojis. Todos los patrones están acotados y su
-costo es lineal con el largo del texto. Los `name` de documentos y registros
-clínicos en resultados de herramientas pasan por la misma redacción en lugar
-de ocultarse, para que el modelo pueda elegir el documento.
+costo es lineal con el largo del texto. El `name` de registros clínicos como
+medicamentos y menús pasa por la misma redacción en vez de ocultarse.
 
 El texto libre puede contener nombres sin contexto, domicilios atípicos,
 datos ofuscados y combinaciones de atributos clínicos reidentificables. La

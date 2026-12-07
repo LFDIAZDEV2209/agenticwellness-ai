@@ -16,8 +16,8 @@ class ProviderPrivacyError(ValueError):
 # un borde de token; la anticipación `(?=[...])` inicial deja que el motor descarte
 # posiciones sin probar el patrón completo. El costo es lineal en textos largos.
 _EMAIL = re.compile(
-    r"(?<![\w.!#$%&'*+/=?^_{|}~-])[\w.!#$%&'*+/=?^_{|}~-]{1,64}[@\uff20]"
-    r"[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}"
+    r"(?<![\w.\uff0e!#$%&'*+/=?^_{|}~-])[\w.\uff0e!#$%&'*+/=?^_{|}~-]{1,64}[@\uff20]"
+    r"[\w-]{1,63}(?:[.\uff0e][\w-]{1,63}){1,8}"
 )
 _URL = re.compile(r"(?i)(?=[hw])\b(?:https?://|www\.)[^\s<>\"']+")
 _UUID = re.compile(
@@ -26,14 +26,15 @@ _UUID = re.compile(
 # Mismo criterio que el backend (.NET): con etiqueta se acepta cualquier forma de
 # 7-15 dígitos; sin etiqueta solo formas de teléfono, nunca series de medidas,
 # decimales, fechas con puntos o montos con separador de miles.
+_PHONE_DIGITS = r"\d(?:(?!  )[ .()-]{0,2}\d){6,14}"
 _LABELED_PHONE = re.compile(
     r"(?=[tcmwp])\b((?:tel[eé]fono|tel|celular|cel|m[oó]vil|whats ?app|phone|mobile|cell)"
-    r"\.?\s{0,3}(?:[:=#]|es|is)?\s{0,3})\+?\d(?:[ .()-]{0,2}\d){6,14}(?!\d)",
+    rf"\.?[ \t]{{0,3}}(?:[:=#]|es|is)?[ \t]{{0,3}})(?:\+[ ]{{0,2}})?\(?{_PHONE_DIGITS}(?!\w)",
     re.I,
 )
 _PHONE = re.compile(
     r"(?=[+(\d])(?<![\w+.,/-])"
-    r"(?:\+[ ]{0,2}\d(?:[ .()-]{0,2}\d){6,14}"
+    rf"(?:\+[ ]{{0,2}}{_PHONE_DIGITS}"
     r"|\(?60\d\)?[ .-]?\d{3}[ .-]?\d{4}"
     r"|3\d{2}[ .-]?\d{3}[ .-]?\d{4}"
     r"|\(\d{3}\)[ ]{0,2}\d{3}[ .-]?\d{4}"
@@ -67,49 +68,50 @@ _DATE_OF_BIRTH = re.compile(
     r"\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}",
     re.I,
 )
-# Una palabra de nombre: Capitalizada o en MAYÚSCULAS, completa, que no sea la
-# siguiente etiqueta ("Edad:") ni un saludo o el nombre del asistente.
 _UPPER = "A-ZÀ-ÖØ-Þ"
-_NAME_WORD = (
-    r"(?!(?i:vita|coppai|agentic|wellness|hola|hello|hi|hey|buen[oa]s?|gracias|thanks?)\b)"
-    rf"[{_UPPER}][^\W\d_]{{0,30}}(?:['\u2019-][^\W\d_]{{1,30}}){{0,2}}"
-    r"(?![\w'\u2019-])(?![ \t]*[:=])"
+_NAME_STOP = (
+    r"(?!(?i:vita|coppai|agentic|wellness|hola|hello|hi|hey|buen[oa]s?|gracias|thanks?"
+    r"|con|tiene|tengo|tomo|toma|presenta|refiere|sufre|reports|has|with)\b)"
 )
+_NAME_WORD_END = r"[^\W\d_]{0,30}(?:['\u2019-][^\W\d_]{1,30}){0,2}(?![\w'\u2019-])(?![ \t]*[:=])"
+_NAME_WORD = rf"{_NAME_STOP}[{_UPPER}]{_NAME_WORD_END}"
+_CASELESS_NAME_WORD = rf"{_NAME_STOP}[^\W\d_]{_NAME_WORD_END}"
 _NAME_JOINER = r"(?i:de la|de las|de los|del|de|y|da|das|do|dos|van der|van|von)"
 
 
-def _name(words: int) -> str:
-    """Entre `words` y 4 palabras separadas por un solo espacio (2+ espacios o un tab
-    separan columnas). La repetición es posesiva: no se devuelve un nombre parcial."""
-    return rf"{_NAME_WORD}(?:[ ](?:{_NAME_JOINER}[ ])?{_NAME_WORD}){{{words - 1},3}}+"
+def _name(words: int, word: str = _NAME_WORD, *, max_words: int = 7) -> str:
+    """Acota nombres y no cruza tabulaciones ni la siguiente etiqueta."""
+    return rf"{word}(?:[ ]{{1,3}}(?:{_NAME_JOINER}[ ])?{word}){{{words - 1},{max_words - 1}}}+"
 
 
 _EXPLICIT_NAME_LABEL = (
     r"nombres?(?: completo| y apellidos?| del paciente| de la paciente| del usuario)?"
     r"|apellidos?|(?:patient |full |first |last )?name"
 )
-# Etiquetas genéricas: solo con ':' y un nombre de 2-4 palabras, para no tomar
+# Las etiquetas inequívocas también aceptan minúsculas si se ve el final del campo.
+_NAME_FIELD_END = r"(?=[ ]{0,3}(?:$|[.;,\t\r\n]|[^\W\d_]{1,30}[ ]{0,3}[:=]))"
+# Etiquetas genéricas: solo con ':' y dos palabras capitalizadas como mínimo, para no tomar
 # "Paciente: refiere mareo" ni "User: Tengo dolor" por un nombre.
 _WEAK_NAME_LABEL = r"paciente|patient|usuario|user"
 _NAME_LABEL = re.compile(
-    rf"(?=[nafpluNAFPLU])(?i:\b({_EXPLICIT_NAME_LABEL})[ \t]{{0,8}}[:=][ \t]{{0,8}}){_name(1)}"
+    rf"(?=[nafplNAFPL])(?i:\b({_EXPLICIT_NAME_LABEL})[ \t]{{0,8}}[:=][ \t]{{0,8}})"
+    rf"(?:{_name(1, _CASELESS_NAME_WORD)}{_NAME_FIELD_END}|{_name(1)})"
     rf"|(?=[puPU])(?i:\b({_WEAK_NAME_LABEL})[ \t]{{0,8}}:[ \t]{{0,8}}){_name(2)}"
 )
-# "I am" no es disparador ("I am Type 2 diabetic"); un nombre seguido de un número
-# tampoco ("Soy Tipo 2").
+# Se excluyen "soy" y "se llama": también introducen diagnósticos y medicamentos.
 _NAME_INTRO = re.compile(
-    r"(?=[MmIiSsLlCcEeTtDd])"
-    r"((?:(?i:\b(?:me llamo|mi nombre es|my name is|i am called|i'm called|se llama|"
-    r"ll[aá]mame|call me))|\b[Ss]oy|\b(?:[Ee]l|[Ll]a) paciente|\b[Tt]he patient"
-    r"|\b(?:[Ss]r|[Ss]ra|[Dd]r|[Dd]ra|Mr|Mrs|Ms)\.)[ \t]{1,3})"
-    rf"{_name(1)}(?![ \t]*\d)"
+    r"(?=[MmIiSsLlCcDd])"
+    r"((?:(?i:\b(?:me llamo|mi nombre es|my name is|i am called|i'm called|"
+    r"ll[aá]mame|call me))|\b(?:[Ss]r|[Ss]ra|[Dd]r|[Dd]ra|Mr|Mrs|Ms)\.)[ \t]{1,3})"
+    rf"{_name(1, max_words=4)}(?![ \t]*\d)"
 )
 _CAPITAL = f"(?-i:[{_UPPER}])"
 _ADDRESS = re.compile(
     r"(?=[dhmackt\d])"
     r"(?:\b(?:direcci[oó]n(?: postal| de residencia)?|domicilio|(?:home |mailing )?address)"
     r"[ \t]{0,3}[:=][ \t]{0,3}"
-    r"(?:(?![ \t]{2}|\t|\.\s|[ \t][^\W\d_]{1,30}[ \t]?:)[^,;\n]){1,120}"
+    r"(?:(?:\b(?:av|cra|kra|cl|cll|dg|tv|no)\.)|"
+    r"(?:(?![ \t]{2}|\t|\.\s|[ \t][^\W\d_]{1,30}[ \t]?:)[^,;\n])){1,120}"
     rf"(?:,[ \t]{{0,3}}{_CAPITAL}[\w#-]{{0,30}}(?:[ ]{_CAPITAL}[\w#-]{{0,30}}){{0,2}}){{0,2}}"
     # Placa colombiana: "Calle 72 # 10-15", "Cra 7 No. 45-10", "Av. Boyacá 23-45".
     r"|\b(?:calle|cl|cll|carrera|cra|kra?|avenida|av|diagonal|dg|transversal|tv)\.?[ \t]{1,3}"
@@ -119,7 +121,9 @@ _ADDRESS = re.compile(
     r"|\d{1,4}[a-z]?[ \t]{0,3}-[ \t]{0,3}\d{1,4})"
     rf"|\b\d{{1,6}}[ \t]{{1,3}}(?:{_CAPITAL}[\w.'-]{{0,30}}[ \t]{{1,3}}){{1,4}}"
     r"(?-i:Street|St|Avenue|Ave|Road|Rd|Lane|Ln|Drive|Dr|Boulevard|Blvd|Court|Ct"
-    r"|street|avenue|road|lane|boulevard)\b\.?)",
+    r")\b\.?"
+    r"|\b\d{1,6}[ \t]{1,3}(?:[^\W\d_][\w.'-]{0,30}[ \t]{1,3}){1,4}"
+    r"(?:street|avenue|road|lane|boulevard)\b\.?)",
     re.I,
 )
 _JSON_START = re.compile(r"^\s*[\[{]")
@@ -230,22 +234,9 @@ _IDENTITY_FIELDS = _STABLE_IDS | {
     "fechadenacimiento",
     "dob",
 }
-# Colecciones cuyo `name` es el título de un registro (medicamento, menú, documento),
-# no de una persona: el valor pasa por redact_text en lugar de ocultarse completo, para
-# que el modelo pueda elegir el registro (p. ej. `items` de list_my_documents).
-_TITLE_COLLECTIONS = {
-    "menus",
-    "treatments",
-    "batteries",
-    "exercises",
-    "foods",
-    "tests",
-    "items",
-    "documents",
-    "document",
-    "files",
-    "attachments",
-}
+# Solo colecciones clínicas cuyo atributo name hace falta para elegir un registro.
+# Los títulos libres y nombres de archivo del expediente pueden incluir nombres de personas.
+_TITLE_COLLECTIONS = {"menus", "treatments", "batteries", "exercises", "foods", "tests"}
 _TOOL_REFERENCE_FIELDS = {"id", "doseid"}
 _JSON_FIELD = re.compile(r'"(?P<key>[\w-]+)"\s*:\s*(?P<value>"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?)')
 tool_references: ContextVar[dict[str, str] | None] = ContextVar("tool_references", default=None)
@@ -290,9 +281,38 @@ def _normalize(value: str) -> str:
     return _FORMAT_CHARS.sub(_keep_format_char, unicodedata.normalize("NFC", value))
 
 
+def _redact_patient_rag_sources(value: str) -> str:
+    # El resultado RAG interno conserva las fuentes reales para las citas autorizadas.
+    # Solo el JSON que va al proveedor recibe esta proyección de referencias personales.
+    excerpt, marker, encoded = value.rpartition("\n\n[FUENTES: ")
+    if not marker or not encoded.endswith("]"):
+        return value
+    try:
+        references = json.loads(encoded[:-1])
+    except (ValueError, RecursionError):
+        return value
+    if not isinstance(references, list):
+        return value
+
+    has_private_source = False
+    for item in references:
+        if not isinstance(item, dict) or item.get("origin") != "patient":
+            continue
+        has_private_source = True
+        date_label = "fecha de indexación" if item.get("date_kind") == "indexed" else "fecha"
+        date = item.get("date") or "no consta"
+        details = f" — Origen: documento personal — {date_label}: {date} — Sección: "
+        header = f"[Fuente: {item.get('title')}{details}{item.get('heading', '')}]\n"
+        excerpt = excerpt.replace(header, f"[Fuente: Documento personal{details}]\n")
+        item.update(source="Documento personal", title="Documento personal", heading="")
+    if not has_private_source:
+        return value
+    return f"{excerpt}{marker}{json.dumps(references, ensure_ascii=False)}]"
+
+
 def redact_text(value: str) -> str:
     """Conserva el texto clínico y sustituye identificadores reconocibles."""
-    value = _normalize(value)
+    value = _normalize(_redact_patient_rag_sources(value))
     for identifier in _known_identifiers.get():
         value = re.sub(re.escape(identifier), "[ID]", value, flags=re.I)
     value = _DATA_URI.sub("[ARCHIVO ADJUNTO]", value)

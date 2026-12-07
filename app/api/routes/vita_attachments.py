@@ -196,8 +196,7 @@ async def upload_attachment(
     metadata = AttachmentMetadata.from_row(row)
     await session.commit()
     logger.info(
-        "vita_attachment_stored attachment=%s kind=%s size=%d",
-        metadata.attachment_id,
+        "vita_attachment_stored kind=%s size=%d",
         metadata.kind,
         metadata.size_bytes,
     )

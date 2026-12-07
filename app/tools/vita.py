@@ -277,7 +277,7 @@ get_my_assessment_results = _make_record_tool(
 )
 list_my_documents = _make_record_tool(
     "documents",
-    "Lista mis documentos de expediente con ID, nombre, tipo, fecha y estado. Usa page y "
+    "Lista mis documentos de expediente con referencia, tipo, fecha y estado. Usa page y "
     "pageSize si necesitas otra página. Para consultar el texto usa read_my_document con el ID.",
     name="list_my_documents",
     schema=DocumentListArguments,

@@ -174,7 +174,11 @@ async def test_tool_reference_is_resolved_only_inside_server(provider_settings):
         assert original not in str(body)
         tool_message = body["messages"][-1]
         assert tool_message["tool_call_id"] == "call_local"
-        alias = json.loads(tool_message["content"])["data"]["items"][0]["id"]
+        item = json.loads(tool_message["content"])["data"]["items"][0]
+        alias = item["id"]
+        assert item["name"] == "[REDACTADO]"
+        assert item["type"] == "lab_result"
+        assert item["date"] == "2026-03-15T00:00:00Z"
         return _openai_reply(
             calls=[
                 {
@@ -197,7 +201,21 @@ async def test_tool_reference_is_resolved_only_inside_server(provider_settings):
                 ToolMessage(
                     name="list_my_documents",
                     tool_call_id="call_local",
-                    content=json.dumps({"status": "ok", "data": {"items": [{"id": original}]}}),
+                    content=json.dumps(
+                        {
+                            "status": "ok",
+                            "data": {
+                                "items": [
+                                    {
+                                        "id": original,
+                                        "name": "Hemograma de Lucía Pérez.pdf",
+                                        "type": "lab_result",
+                                        "date": "2026-03-15T00:00:00Z",
+                                    }
+                                ]
+                            },
+                        }
+                    ),
                 ),
             ],
         )
@@ -510,6 +528,10 @@ def test_external_voice_flag_blocks_existing_voice_callback(monkeypatch):
         ),
         ("PACIENTE:\tANA MARÍA DE LA CRUZ\tEdad: 30", "PACIENTE: [NOMBRE]\tEdad: 30"),
         ("Paciente: Juan Pérez Edad: 45", "Paciente: [NOMBRE] Edad: 45"),
+        ("Paciente: JUAN  PEREZ   Edad: 45", "Paciente: [NOMBRE]   Edad: 45"),
+        ("Nombre: lucía pérez Edad: 45", "Nombre: [NOMBRE] Edad: 45"),
+        ("Nombre: María José de los Ángeles Pérez Gómez", "Nombre: [NOMBRE]"),
+        ("Nombre: Juan y tengo dolor", "Nombre: [NOMBRE] y tengo dolor"),
         (
             "Nombres: Lucía Fernanda; Apellidos: Pérez Gómez",
             "Nombres: [NOMBRE]; Apellidos: [NOMBRE]",
@@ -533,6 +555,8 @@ def test_names_in_lab_report_headers_are_redacted(text, expected):
         ("teléfono: 2345678", "teléfono: [TELÉFONO]"),
         ("Tel. 4 23 45 67", "Tel. [TELÉFONO]"),
         ("my phone is 555 0199 123", "my phone is [TELÉFONO]"),
+        ("Teléfono: 2345678  120  110  95 mg/dL", "Teléfono: [TELÉFONO]  120  110  95 mg/dL"),
+        ("Teléfono: (212) 555-0199", "Teléfono: [TELÉFONO]"),
     ],
 )
 def test_phone_shapes_and_labeled_phones_are_redacted(text, expected):
@@ -552,6 +576,8 @@ def test_phone_shapes_and_labeled_phones_are_redacted(text, expected):
         "Inyectar 10 cc 2 veces al día",
         "I am Type 2 diabetic",
         "Soy Tipo 2 y tomo metformina",
+        "Soy Diabético y el lunes tengo control",
+        "El medicamento se llama Ozempic y se usa semanalmente.",
         "User: Hola Vita, ¿qué puedo desayunar?",
     ],
 )
@@ -618,19 +644,29 @@ def test_unicode_output_is_not_compatibility_folded_but_hidden_chars_are_removed
     assert redact_text(family) == family
     # El ZWJ fuera de emojis y los espacios de ancho cero sí se eliminan.
     assert redact_text("lu\u200bcia@exa\u200dmple.com") == "[EMAIL]"
+    assert redact_text("demo\uff20example\uff0einvalid") == "[EMAIL]"
     assert redact_text("Paci\u200bente") == "Paciente"
     # La forma descompuesta sale compuesta (NFC).
     assert redact_text("Luci\u0301a") == "Luc\u00eda"
 
 
-def test_document_titles_survive_tool_results_but_profile_names_do_not():
+@pytest.mark.parametrize("address", ["Dirección: Cra. 7 # 45-10", "Dirección: Av. Boyacá 23-45"])
+def test_redact_colombian_address_with_abbreviation(address):
+    assert redact_text(f"{address}; TSH 2.15") == "[DIRECCIÓN]; TSH 2.15"
+
+
+def test_redact_english_address_in_lowercase():
+    assert redact_text("Vive en 123 main street") == "Vive en [DIRECCIÓN]"
+
+
+def test_patient_document_titles_are_omitted_but_metadata_is_kept():
     payload = {
         "status": "ok",
         "data": {
             "items": [
                 {
                     "id": "ad5f9cb7-a6f8-4491-bb5d-627801f11a99",
-                    "name": "Hemograma completo marzo 2026.pdf",
+                    "name": "Hemograma de Lucía Pérez.pdf",
                     "type": "lab_result",
                     "date": "2026-03-15T00:00:00Z",
                     "status": "processed",
@@ -651,10 +687,45 @@ def test_document_titles_survive_tool_results_but_profile_names_do_not():
     }
     clean = json.loads(redact_text(json.dumps(payload, ensure_ascii=False)))
     items = clean["data"]["items"]
-    assert items[0]["name"] == "Hemograma completo marzo 2026.pdf"
-    assert items[1]["name"] == "Nombre: [NOMBRE] - resultados"
+    assert items[0]["name"] == "[REDACTADO]"
+    assert items[1]["name"] == "[REDACTADO]"
     assert items[0]["type"] == "lab_result"
+    assert items[0]["date"] == "2026-03-15T00:00:00Z"
     assert clean["profile"]["name"] == "[REDACTADO]"
+
+
+def test_patient_rag_metadata_is_hidden_in_the_provider_copy_only():
+    from app.observability.executions import extract_rag_sources
+    from app.rag.chunker import Chunk
+    from app.rag.retriever import PgVectorRetriever, RetrievedChunk
+
+    item = RetrievedChunk(
+        Chunk(
+            "chunk",
+            "Glucosa en ayunas 98 mg/dL",
+            {
+                "title": "Hemograma de Lucía Pérez.pdf",
+                "heading": "Lucía Pérez resultados",
+                "origin": "patient",
+                "date": "2026-03-15",
+                "date_kind": "indexed",
+            },
+        ),
+        score=0.8,
+    )
+    # El formateo del contexto no consulta ningún proveedor ni una base de datos.
+    retriever = PgVectorRetriever(embeddings=object())
+    reference = json.dumps([item.reference()], ensure_ascii=False)
+    content = f"{retriever.format_context([item])}\n\n[FUENTES: {reference}]"
+    message = ToolMessage(name="retrieve_knowledge", tool_call_id="call_rag", content=content)
+
+    outbound = redact_text(message.content)
+
+    assert "Lucía Pérez" not in outbound
+    assert "Fuente: Documento personal" in outbound
+    assert "2026-03-15" in outbound
+    assert "Glucosa en ayunas 98 mg/dL" in outbound
+    assert extract_rag_sources([message])[0]["title"] == "Hemograma de Lucía Pérez.pdf"
 
 
 @pytest.mark.parametrize("unit", ["a", "1", "A", "a.", "1 ", "Aa ", "x@", "1-", "Nombre: A "])
