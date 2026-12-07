@@ -285,8 +285,9 @@ def test_turn_context_delimits_with_nonce_and_logs_only_metadata(caplog):
         ("att-b", False),
     ]
     assert context.refs == ({"id": "att-a", "kind": "pdf"}, {"id": "att-b", "kind": "image"})
-    # Registro del intento: solo id + nombre de patrón, nunca contenido.
-    assert "vita_attachment_injection_detected attachment=att-a" in caplog.text
+    # Registro del intento: nombre de patrón, sin IDs ni contenido.
+    assert "vita_attachment_injection_detected patterns=" in caplog.text
+    assert "att-a" not in caplog.text and "att-b" not in caplog.text
     assert PHI_MARKER not in caplog.text and "system prompt" not in caplog.text
     assert build_turn_context(extracted).nonce != nonce
 
