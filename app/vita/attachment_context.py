@@ -230,12 +230,16 @@ async def extract_attachment(
                     text = ""
                 if len(text.strip()) >= _MIN_DIGITAL_TEXT_CHARS:
                     return ExtractedAttachment(attachment_id, row.kind, "read", "pdf_text", text)
+                if settings.provider_privacy_block_remote_vision:
+                    return ExtractedAttachment(attachment_id, row.kind, "unavailable", "none")
                 images = await asyncio.to_thread(
                     _pdf_images, row.content, settings.vita_attachment_max_vision_images
                 )
                 if not images:
                     return ExtractedAttachment(attachment_id, row.kind, "unreadable", "none")
             else:
+                if settings.provider_privacy_block_remote_vision:
+                    return ExtractedAttachment(attachment_id, row.kind, "unavailable", "none")
                 images = [(row.content_type, row.content)]
             status, text = await _vision_text(images, model_factory or get_vision_model)
             return ExtractedAttachment(attachment_id, row.kind, status, "vision", text)
@@ -243,18 +247,7 @@ async def extract_attachment(
         raise
     except Exception as exc:
         # Proveedor caído, timeout, sin configuración o PDF dañado: no se inventa.
-        # Solo se registra el mensaje del proveedor: nunca contenido del archivo.
-        provider_detail = (
-            str(exc)[:240]
-            if type(exc).__name__ in {"AnthropicInvalidRequestError", "BadRequestError"}
-            else ""
-        )
-        logger.warning(
-            "vita_attachment_extraction_failed attachment=%s error=%s detail=%s",
-            attachment_id,
-            type(exc).__name__,
-            provider_detail,
-        )
+        logger.warning("vita_attachment_extraction_failed error=%s", type(exc).__name__)
         return ExtractedAttachment(attachment_id, row.kind, "unavailable", "none")
 
 
@@ -283,8 +276,7 @@ def build_turn_context(extracted: Sequence[ExtractedAttachment]) -> AttachmentTu
             if neutral.injection_detected:
                 header += " aviso=instrucciones_embebidas_neutralizadas"
                 logger.warning(
-                    "vita_attachment_injection_detected attachment=%s patterns=%s",
-                    item.attachment_id,
+                    "vita_attachment_injection_detected patterns=%s",
                     ",".join(neutral.patterns),
                 )
         blocks.append(wrap_data_block(nonce=nonce, index=index, header=header, body=body))

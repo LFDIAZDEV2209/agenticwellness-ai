@@ -38,6 +38,8 @@ from app.api.message_text import extract_message_text
 from app.core.config import get_settings
 from app.graph.language import detect_turn_language
 from app.graph.state import AgentState
+from app.llm.private_models import PrivateChatAnthropic, PrivateChatOpenAI
+from app.llm.tool_references import invoke_with_tool_references
 from app.memory.adaptive import AdaptiveMemoryService
 from app.memory.service import UserMemoryService
 from app.safety.guardrails import check_input_guardrails
@@ -579,11 +581,12 @@ def make_agent_node(
         product_reply = application_name_reply(utterance, language) if voice else None
         provider_failed = False
         try:
-            response = (
-                AIMessage(content=product_reply)
-                if product_reply is not None
-                else await active_model.ainvoke(prompt)
-            )
+            if product_reply is not None:
+                response = AIMessage(content=product_reply)
+            elif isinstance(model, (PrivateChatOpenAI, PrivateChatAnthropic)):
+                response = await invoke_with_tool_references(active_model, prompt)
+            else:
+                response = await active_model.ainvoke(prompt)
         except Exception as exc:
             if not protected:
                 raise

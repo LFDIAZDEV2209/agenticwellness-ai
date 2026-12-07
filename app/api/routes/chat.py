@@ -212,10 +212,6 @@ def _history_opt_in(request: ChatRequest) -> bool:
     return request.supports_vita and _vita_channel_enabled(request)
 
 
-def _redact_execution(request: ChatRequest) -> bool:
-    return _history_opt_in(request) or request.channel == "whatsapp"
-
-
 async def _prepare_chat_history(request: ChatRequest, thread_id: str, graph):
     if not _history_opt_in(request):
         return None
@@ -357,7 +353,7 @@ def _normalize_suggestions(raw: Any) -> list[ChatSuggestion]:
         try:
             suggestions.append(ChatSuggestion.model_validate(item))
         except Exception:
-            logger.debug("Sugerencia de chat descartada (malformada): %s", item)
+            logger.debug("Sugerencia de chat descartada (malformada)")
     return suggestions
 
 
@@ -376,13 +372,6 @@ async def _bounded_stream(graph, inputs, *, config, vita: bool = False):
     finally:
         with CancelScope(shield=True):
             await stream.aclose()
-
-
-def _log_execution_error(message: str, *, vita: bool) -> None:
-    if vita:
-        logger.error(message)
-    else:
-        logger.exception(message)
 
 
 def _turn_collector(request: ChatRequest, thread_id: str, execution_id: str) -> TurnTraceCollector:
@@ -445,18 +434,6 @@ async def chat(
     _check_rate_limit(http_request, request.user_id)
     thread_id = request.thread_id or str(uuid.uuid4())
 
-    # Correlation ID propagado por el backend (X-Correlation-ID) para trazar
-    # la cadena Frontend → Backend → AI en los logs.
-    correlation_id = http_request.headers.get("x-correlation-id")
-    if correlation_id:
-        logger.info(
-            "chat: correlation_id=%s user=%s thread=%s agent=%s",
-            correlation_id,
-            request.user_id,
-            thread_id,
-            request.agent_type_id or request.agent or "base",
-        )
-
     attachment_context = await _prepare_attachments(request, thread_id, session)
     history_binding = await _prepare_chat_history(request, thread_id, base_graph)
     graph, recursion_limit, version_id, provider, model = await _resolve_graph(
@@ -467,7 +444,7 @@ async def chat(
     graph = _with_transcript_lock(graph, force=history_binding is not None)
 
     protected = _uses_vita_safety(request)
-    tracker = ExecutionTracker(session, redact_content=_redact_execution(request) or protected)
+    tracker = ExecutionTracker(session)
     execution_id = await tracker.start(
         thread_id=thread_id,
         agent_type_id=request.agent_type_id or request.agent or "base",
@@ -476,7 +453,6 @@ async def chat(
         user_id=request.user_id,
         provider=provider,
         model=model,
-        message=request.message,
     )
     started = time.perf_counter()
     config = _build_config(thread_id, request, recursion_limit)
@@ -530,12 +506,10 @@ async def chat(
         raise HTTPException(status_code=getattr(exc, "status", 409), detail=str(exc)) from exc
     except Exception as exc:
         turn_error = "turn_timeout" if isinstance(exc, TimeoutError) else error_code(exc)
-        _log_execution_error(
-            "Error ejecutando el grafo", vita=_redact_execution(request) or protected
-        )
+        logger.warning("Error ejecutando el grafo: %s", turn_error)
         await tracker.fail(
             execution_id,
-            error=turn_error if protected else str(exc),
+            error=turn_error,
             latency_ms=int((time.perf_counter() - started) * 1000),
         )
         if not protected:
@@ -614,10 +588,7 @@ async def feedback(
             experience_saved = True
             outcome = experience.outcome
         except Exception:
-            logger.exception(
-                "No se pudo guardar la experiencia para el agente %s",
-                request.agent_type_id,
-            )
+            logger.warning("No se pudo guardar la experiencia")
 
     await session.commit()
     return FeedbackResponse(
@@ -639,16 +610,6 @@ async def chat_stream(
     _check_rate_limit(http_request, request.user_id)
     thread_id = request.thread_id or str(uuid.uuid4())
 
-    correlation_id = http_request.headers.get("x-correlation-id")
-    if correlation_id:
-        logger.info(
-            "chat/stream: correlation_id=%s user=%s thread=%s agent=%s",
-            correlation_id,
-            request.user_id,
-            thread_id,
-            request.agent_type_id or request.agent or "base",
-        )
-
     attachment_context = await _prepare_attachments(request, thread_id, session)
     history_binding = await _prepare_chat_history(request, thread_id, base_graph)
     graph, recursion_limit, version_id, provider, model = await _resolve_graph(
@@ -659,7 +620,7 @@ async def chat_stream(
     graph = _with_transcript_lock(graph, force=history_binding is not None)
 
     protected = _uses_vita_safety(request)
-    tracker = ExecutionTracker(session, redact_content=_redact_execution(request) or protected)
+    tracker = ExecutionTracker(session)
     execution_id = await tracker.start(
         thread_id=thread_id,
         agent_type_id=request.agent_type_id or request.agent or "base",
@@ -668,7 +629,6 @@ async def chat_stream(
         user_id=request.user_id,
         provider=provider,
         model=model,
-        message=request.message,
     )
 
     started = time.perf_counter()
@@ -800,7 +760,7 @@ async def chat_stream(
                 "failed",
                 ("turn_timeout" if isinstance(exc, TimeoutError) else error_code(exc)),
             )
-            _log_execution_error("Error en el stream del agente", vita=_redact_execution(request))
+            logger.warning("Error en el stream del agente: %s", turn_error)
             error = "No fue posible procesar la solicitud."
             if protected and not isinstance(exc, (VoiceContextError, ThreadBusyError)):
                 final_state = _provider_fallback_state(request)
@@ -833,7 +793,7 @@ async def chat_stream(
             else:
                 await tracker.fail(
                     execution_id,
-                    error=error or "Stream interrumpido sin respuesta final.",
+                    error=turn_error or "stream_no_final_response",
                     latency_ms=latency_ms,
                 )
             await session.commit()

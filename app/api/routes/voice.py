@@ -10,6 +10,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
+from app.api.provider_privacy import require_private_voice
 from app.api.security import require_internal_key
 from app.core.config import get_settings
 from app.voice.client import VoiceSessionError, create_signed_url, verify_patient_voice_version
@@ -33,7 +34,10 @@ router = APIRouter(
 
 
 @router.post(
-    "/voice/session", response_model=VoiceSessionResponse, response_model_exclude_none=True
+    "/voice/session",
+    response_model=VoiceSessionResponse,
+    response_model_exclude_none=True,
+    dependencies=[Depends(require_private_voice)],
 )
 async def create_voice_session(payload: VoiceSessionRequest) -> VoiceSessionResponse:
     """Emite una sesión temporal de voz para un paciente autenticado.
@@ -95,25 +99,10 @@ async def create_voice_session(payload: VoiceSessionRequest) -> VoiceSessionResp
     except VoiceSessionError as exc:
         # Mapeo a HTTP: el detalle interno quedó logueado en el cliente.
         status = exc.status or 502
-        logger.error(
-            "Voice session fallo (user_id=%s, status=%s): %s",
-            payload.user_id,
-            status,
-            exc.safe_message,
-        )
+        logger.error("Voice session fallo status=%s", status)
         raise HTTPException(status_code=status, detail=exc.safe_message) from exc
 
-    # Auditoría estructurada SIN datos sensibles: ids internos y agentes,
-    # nunca el signed URL, la key ni contenido clínico.
-    logger.info(
-        "Voice session creada (user_id=%s, patient_id=%s, thread_id=%s, agent_id=%s, "
-        "conversation_id=%s)",
-        payload.user_id,
-        payload.patient_id or "-",
-        payload.thread_id or "-",
-        settings.elevenlabs_agent_id,
-        session["conversation_id"] or "-",
-    )
+    logger.info("Voice session creada")
 
     extra = {}
     if payload.supports_vita_voice:

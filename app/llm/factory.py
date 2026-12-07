@@ -46,7 +46,7 @@ def get_chat_model(
     if provider == "anthropic":
         if not settings.anthropic_api_key:
             raise ConfigError("ANTHROPIC_API_KEY no está configurada")
-        from langchain_anthropic import ChatAnthropic
+        from app.llm.private_models import PrivateChatAnthropic
 
         kwargs: dict = {
             "model": model or settings.anthropic_model,
@@ -56,12 +56,12 @@ def get_chat_model(
         }
         if temperature is not None:
             kwargs["temperature"] = temperature
-        return ChatAnthropic(**kwargs)
+        return PrivateChatAnthropic(**kwargs)
 
     if provider == "openai":
         if not settings.openai_api_key:
             raise ConfigError("OPENAI_API_KEY no está configurada")
-        from langchain_openai import ChatOpenAI
+        from app.llm.private_models import PrivateChatOpenAI
 
         openai_kwargs: dict = {
             "model": model or settings.openai_model,
@@ -70,6 +70,6 @@ def get_chat_model(
             "max_tokens": max_tokens,
             "streaming": True,
         }
-        return ChatOpenAI(**openai_kwargs)
+        return PrivateChatOpenAI(**openai_kwargs, store=False, use_previous_response_id=False)
 
     raise ConfigError(f"Proveedor LLM desconocido: {provider!r}. Usa 'anthropic' u 'openai'.")

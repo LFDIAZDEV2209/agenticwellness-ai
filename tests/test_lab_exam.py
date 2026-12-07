@@ -145,6 +145,23 @@ def test_successful_extraction(test_app, fake_model_success):
         assert "glucosa" in body["summary"].lower()
 
 
+def test_remote_vision_flag_returns_503_before_invoking_model(
+    test_app,
+    fake_model_unreadable,
+    monkeypatch,
+):
+    monkeypatch.setattr(get_settings(), "provider_privacy_block_remote_vision", True)
+    with TestClient(test_app) as client:
+        res = client.post(
+            "/chat/lab-exam",
+            headers=HEADERS,
+            files={"file": ("exam.jpg", b"fake-jpeg-content", "image/jpeg")},
+        )
+    assert res.status_code == 503
+    assert res.json() == {"detail": "remote_vision_privacy_unavailable"}
+    assert not fake_model_unreadable.invoked_with
+
+
 def test_unreadable_or_corrupt_document_flagged(test_app, fake_model_unreadable):
     """Documento ilegible o corrupto retorna readable=False y metrics=[]."""
     test_app.dependency_overrides[get_lab_exam_model] = lambda: fake_model_unreadable
@@ -241,8 +258,8 @@ def test_extraction_response_includes_empty_empathetic_message(test_app, fake_mo
         assert res.json()["empathetic_message"] == ""
 
 
-def test_missing_required_form_fields(test_app):
-    """Falta de patient_id o batch_id retorna HTTP 422."""
+def test_accepts_file_without_internal_identifiers(test_app):
+    """Sin patient_id ni batch_id el archivo se procesa (HTTP 200): no son necesarios."""
     with TestClient(test_app) as client:
         res = client.post(
             "/chat/lab-exam",
@@ -250,7 +267,7 @@ def test_missing_required_form_fields(test_app):
             data={"patient_id": "p-123"},  # falta batch_id
             files={"file": ("exam.jpg", b"content", "image/jpeg")},
         )
-        assert res.status_code == 422
+        assert res.status_code == 200
 
 
 def test_filters_out_non_catalog_metrics(test_app):

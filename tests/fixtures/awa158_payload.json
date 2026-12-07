@@ -1,0 +1,14 @@
+{
+  "messages": [
+    {
+      "role": "user",
+      "content": "Nombre: Lucía Pérez; correo: lucia.perez@example.invalid; teléfono: +57 305 392 4819; dirección: Calle 72 # 10-15; documento: CC-84123917; ID de cuenta: ACC-42759. Tengo diabetes tipo 2 y glucosa en ayunas de 120 mg/dL."
+    }
+  ],
+  "user": "account-fixture-42759",
+  "metadata": {
+    "patient_id": "patient-fixture-42759",
+    "thread_id": "thread-fixture-42759",
+    "conversation_id": "conversation-fixture-42759"
+  }
+}

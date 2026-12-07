@@ -178,13 +178,7 @@ class AdaptiveMemoryService:
             comment=comment,
         )
         self._session.add(feedback)
-        logger.info(
-            "Feedback %d/5 registrado (thread %s, execution %s, user %s)",
-            rating,
-            thread_id,
-            execution_id,
-            user_id,
-        )
+        logger.info("Feedback %d/5 registrado", rating)
         return feedback
 
     # ── Experiencias ───────────────────────────────────────────────────────
@@ -240,12 +234,8 @@ class AdaptiveMemoryService:
             last_used_at=datetime.now(UTC),
         )
         self._session.add(experience)
-        logger.info(
-            "Experiencia %s guardada para agente %s (trigger %.50s)",
-            outcome,
-            agent_type_id,
-            trigger,
-        )
+        # El disparador es texto del usuario: no se registra en logs.
+        logger.info("Experiencia %s guardada para agente %s", outcome, agent_type_id)
         return experience
 
     async def load_experiences(
