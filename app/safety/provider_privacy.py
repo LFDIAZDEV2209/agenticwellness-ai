@@ -229,7 +229,22 @@ _IDENTITY_FIELDS = _STABLE_IDS | {
     "fechadenacimiento",
     "dob",
 }
-_CLINICAL_NAMES = {"menus", "treatments", "batteries", "exercises", "foods", "tests"}
+# Colecciones cuyo `name` es el título de un registro (medicamento, menú, documento),
+# no de una persona: el valor pasa por redact_text en lugar de ocultarse completo, para
+# que el modelo pueda elegir el registro (p. ej. `items` de list_my_documents).
+_TITLE_COLLECTIONS = {
+    "menus",
+    "treatments",
+    "batteries",
+    "exercises",
+    "foods",
+    "tests",
+    "items",
+    "documents",
+    "document",
+    "files",
+    "attachments",
+}
 _TOOL_REFERENCE_FIELDS = {"id", "doseid"}
 _JSON_FIELD = re.compile(r'"(?P<key>[\w-]+)"\s*:\s*(?P<value>"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?)')
 tool_references: ContextVar[dict[str, str] | None] = ContextVar("tool_references", default=None)
@@ -420,7 +435,7 @@ def _redact(
                         "inputschema",
                     }
                 ),
-                clinical_names=embedded and normalized in _CLINICAL_NAMES,
+                clinical_names=embedded and normalized in _TITLE_COLLECTIONS,
                 media=media or media_field,
             )
     return result

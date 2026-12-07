@@ -623,6 +623,40 @@ def test_unicode_output_is_not_compatibility_folded_but_hidden_chars_are_removed
     assert redact_text("Luci\u0301a") == "Luc\u00eda"
 
 
+def test_document_titles_survive_tool_results_but_profile_names_do_not():
+    payload = {
+        "status": "ok",
+        "data": {
+            "items": [
+                {
+                    "id": "ad5f9cb7-a6f8-4491-bb5d-627801f11a99",
+                    "name": "Hemograma completo marzo 2026.pdf",
+                    "type": "lab_result",
+                    "date": "2026-03-15T00:00:00Z",
+                    "status": "processed",
+                },
+                {
+                    "id": "6fd3600b-6181-41c1-9d66-78cf49b03255",
+                    "name": "Nombre: Lucía Pérez - resultados",
+                    "type": "lab_result",
+                    "date": "2026-03-16T00:00:00Z",
+                    "status": "processed",
+                },
+            ],
+            "total": 2,
+            "page": 1,
+            "pageSize": 20,
+        },
+        "profile": {"name": "Lucía Pérez"},
+    }
+    clean = json.loads(redact_text(json.dumps(payload, ensure_ascii=False)))
+    items = clean["data"]["items"]
+    assert items[0]["name"] == "Hemograma completo marzo 2026.pdf"
+    assert items[1]["name"] == "Nombre: [NOMBRE] - resultados"
+    assert items[0]["type"] == "lab_result"
+    assert clean["profile"]["name"] == "[REDACTADO]"
+
+
 @pytest.mark.parametrize("unit", ["a", "1", "A", "a.", "1 ", "Aa ", "x@", "1-", "Nombre: A "])
 def test_redaction_is_linear_on_long_unbroken_text(unit):
     import time

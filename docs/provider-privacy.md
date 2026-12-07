@@ -67,7 +67,9 @@ detectan tras etiquetas explícitas (`Nombre:`, `Apellidos:`) o tras
 siguiente etiqueta, en dos espacios o tab, o en una palabra en minúscula. La
 salida se normaliza en NFC (no NFKC) y se eliminan caracteres invisibles de
 formato salvo el ZWJ dentro de emojis. Todos los patrones están acotados y su
-costo es lineal con el largo del texto.
+costo es lineal con el largo del texto. Los `name` de documentos y registros
+clínicos en resultados de herramientas pasan por la misma redacción en lugar
+de ocultarse, para que el modelo pueda elegir el documento.
 
 El texto libre puede contener nombres sin contexto, domicilios atípicos,
 datos ofuscados y combinaciones de atributos clínicos reidentificables. La
