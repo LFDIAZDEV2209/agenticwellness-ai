@@ -41,6 +41,10 @@ storage = test_vita_extended_reads.storage
 
 USERS = {OWNER: "ficha-sintetica-alfa", OTHER: "ficha-sintetica-beta"}
 DOCUMENT_IDS = {OWNER: DOC_ID, OTHER: "7dfd163f-711b-4b15-8e4b-de9ee0324812"}
+NEXT_STEPS = {
+    OWNER: {"kind": "log_medication", "basis": "due_dose"},
+    OTHER: {"kind": "complete_assessment", "basis": "pending_assignment"},
+}
 TABLES = [
     AgentMemory.__table__,
     AgentExperience.__table__,
@@ -91,12 +95,21 @@ def fixture_dtos(user):
     }
 
 
-def assert_isolated(own_marker, other_marker, state, prompts, trace):
+def assert_isolated(user, other, state, prompts, trace):
+    own_marker, other_marker = USERS[user], USERS[other]
     assert own_marker in state["memory_context"]
     assert other_marker not in state["memory_context"], "memoria de otro paciente"
     for message in state["messages"]:
         if isinstance(message, ToolMessage):
-            assert own_marker in message.content, message.name
+            if message.name == "get_my_next_step":
+                assert json.loads(message.content) == {
+                    "status": "ok",
+                    "data": {"nextStep": NEXT_STEPS[user]},
+                    "actions": [],
+                    "sources": [],
+                }
+            else:
+                assert own_marker in message.content, message.name
             assert other_marker not in message.content, f"{message.name}: dato ajeno"
     assert all(other_marker not in str(prompt) for prompt in prompts), "contexto de otro paciente"
     assert all(marker not in trace for marker in USERS.values()), "dato clínico en traza"
@@ -126,6 +139,10 @@ async def test_aislamiento_de_tools_memoria_y_traza(
                     "expiresInSeconds": 120,
                     "url": SIGNED_PATH.replace("record.txt", f"{USERS[user]}.txt"),
                 },
+            )
+        if resource == "context" and request.url.params.get("scope") == "next_step":
+            return httpx.Response(
+                200, json={"status": "ok", "data": {"nextStep": NEXT_STEPS[user]}}
             )
         return httpx.Response(200, json=fixture_dtos(user)[resource])
 
@@ -200,13 +217,9 @@ async def test_aislamiento_de_tools_memoria_y_traza(
 
         if drop_owner_filter:
             with pytest.raises(AssertionError, match="memoria de otro paciente"):
-                assert_isolated(
-                    USERS[user], USERS[other], state, model.prompts[first_prompt:], serialized
-                )
+                assert_isolated(user, other, state, model.prompts[first_prompt:], serialized)
         else:
-            assert_isolated(
-                USERS[user], USERS[other], state, model.prompts[first_prompt:], serialized
-            )
+            assert_isolated(user, other, state, model.prompts[first_prompt:], serialized)
         completed.append((user, turn_id))
 
     async with sessions() as session:
@@ -215,6 +228,11 @@ async def test_aislamiento_de_tools_memoria_y_traza(
             assert record.thread_id == f"{user}::{thread}" and record.patient_id == user
     assert all(marker not in caplog.text for marker in USERS.values())
     assert len(requests) == len(names) * 2 and len(downloads) == 2
+    assert [
+        request.url.params["userId"]
+        for request in requests
+        if request.url.params.get("scope") == "next_step"
+    ] == [OWNER, OTHER]
 
     denied = await invoke_tool(
         "read_my_document",
