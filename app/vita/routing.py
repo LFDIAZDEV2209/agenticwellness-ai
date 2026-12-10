@@ -416,6 +416,18 @@ def capture_query(text: str) -> bool:
 def capability_scope(text: str, *, unambiguous: bool = False) -> str | None:
     """Atajos a lecturas; los datos reales y sus permisos siempre vienen de BACK."""
     text = _positive_text(text)
+    question = re.sub(r"^vita[ ,¿]+", "", text.strip("¿?¡! .,;"))
+    if re.fullmatch(
+        r"(?:que me (?:falta|queda)(?: por hacer)?(?: hoy)?|"
+        r"que (?:hago|debo hacer|puedo hacer|tengo que hacer) (?:ahora|hoy|despues|primero)|"
+        r"cual es mi siguiente paso(?: hoy)?|que sigue(?: hoy| en mi plan)?|"
+        r"what(?:'s| is) (?:my next step|next)(?: today| in my plan)?|"
+        r"what (?:do|should|can) i do (?:next|now|first|today)|"
+        r"what(?:'s| is) (?:left|still pending)(?: to do)?(?: today)?|"
+        r"what do i have left(?: to do)?(?: today)?)",
+        question.replace("\u2019", "'"),
+    ):
+        return "next_step"
     # Atajo conservador: las peticiones coordinadas mantienen el planificador,
     # aunque sus partes parezcan compartir scope. No inferir una sola intención.
     if unambiguous and re.search(r"\b(y|and|ademas|also|tambien|junto|plus)\b", text):

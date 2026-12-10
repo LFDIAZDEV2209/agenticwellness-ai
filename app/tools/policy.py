@@ -75,6 +75,7 @@ TOOL_SPECS: Mapping[str, ToolSpec] = {
         # Citas retiradas del canal paciente (ver DISABLED_PATIENT_TOOLS).
         ToolSpec("suggest_appointment", frozenset(), max_calls_per_turn=1, status="disabled"),
         _read("get_my_day"),
+        _read("get_my_next_step"),
         _read("get_my_nutrition"),
         _read("get_my_assessments"),
         _read("get_my_podcast"),

@@ -118,6 +118,7 @@ VITA_TOOL_ALLOWLIST = frozenset(
         "mark_control_declined",
         "retrieve_knowledge",
         "get_my_day",
+        "get_my_next_step",
         "get_my_nutrition",
         "get_my_assessments",
         "get_my_podcast",

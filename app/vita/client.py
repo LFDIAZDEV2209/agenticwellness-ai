@@ -20,6 +20,7 @@ from app.vita.contracts import (
     DocumentsRecord,
     DocumentTicket,
     MedicationsRecord,
+    NextStepData,
     NutritionArguments,
     NutritionRecord,
     ProfileRecord,
@@ -111,6 +112,11 @@ async def read_context(scope: Scope, user_id: str) -> ContextEnvelope:
         envelope = ContextEnvelope.model_validate(body)
         if envelope.status not in statuses[code]:
             return ContextEnvelope(status="unavailable")
+        if scope == "next_step" and envelope.status == "ok":
+            envelope.data = NextStepData.model_validate(envelope.data).model_dump(
+                mode="json", exclude_none=True
+            )
+            envelope.actions = []
         if envelope.status != "ok":
             envelope.actions = []
         if envelope.status not in {"ok", "empty"}:

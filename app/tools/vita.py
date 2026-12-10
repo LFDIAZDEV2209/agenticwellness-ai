@@ -41,6 +41,7 @@ VITA_RECORD_TOOL_NAMES = frozenset(
 VITA_READ_TOOL_NAMES = VITA_RECORD_TOOL_NAMES | frozenset(
     {
         "get_my_day",
+        "get_my_next_step",
         "get_my_nutrition",
         "get_my_assessments",
         "get_my_podcast",
@@ -179,6 +180,12 @@ get_my_day = make_context_tool(
     "get_my_day",
     "day",
     "Read my effective program and tasks for today / programa y tareas de hoy.",
+)
+get_my_next_step = make_context_tool(
+    "get_my_next_step",
+    "next_step",
+    "Read the one current, recorded action to do next today / siguiente paso pendiente hoy. "
+    "Read-only. No doses, medical advice, or completion of tasks.",
 )
 get_my_nutrition = make_context_tool(
     "get_my_nutrition",

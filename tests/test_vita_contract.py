@@ -4,14 +4,15 @@ import asyncio
 
 import httpx
 import pytest
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, SystemMessage
 from langgraph.checkpoint.memory import MemorySaver
 
 from app.core.config import get_settings
 from app.graph.graph import build_graph
 from app.tools.registry import TOOLS_BY_NAME
 from app.vita.client import read_context
-from tests.fakes import FakeToolAwareModel
+from app.vita.routing import capability_scope
+from tests.fakes import FakeToolAwareModel, RecordingFakeModel
 
 REAL_CLIENT = httpx.AsyncClient
 
@@ -87,6 +88,63 @@ async def test_six_tools_use_only_authenticated_identity_and_export_actions(scop
     assert result["app_actions"] == envelope()["actions"]
     assert result["data_sources"] == envelope()["sources"]
     assert result["tools_used"] == [name]
+
+
+@pytest.mark.parametrize(
+    "question", ["Vita, ¿qué me falta hoy?", "What\u2019s my next step today?"]
+)
+async def test_next_step_prepared_from_backend_before_generation(question, backend):
+    install, requests = backend
+    data = {"nextStep": {"kind": "log_weight", "basis": "pending_vitals_without_weight"}}
+    payload = envelope(data=data, actions=[])
+    install(payload)
+    name = f"get_my_{capability_scope(question, unambiguous=True)}"
+    assert name == "get_my_next_step"
+    model = RecordingFakeModel(responses=[AIMessage(content="Want to log your weight?")])
+    graph = build_graph(
+        model=model,
+        tools=[TOOLS_BY_NAME[name]],
+        prepare_tools=[name],
+        checkpointer=MemorySaver(),
+    )
+    result = await graph.ainvoke(
+        {"input": question},
+        config={"configurable": {"thread_id": "a::next", "user_id": "a", "vita_safety": True}},
+    )
+    assert len(requests) == 1
+    assert dict(requests[0].url.params) == {"userId": "a", "scope": "next_step"}
+    assert result["tools_used"] == [name]
+    assert result["data_sources"] == payload["sources"]
+    assert any("pending_vitals_without_weight" in str(m.content) for m in result["messages"])
+    assert any(
+        isinstance(m, SystemMessage) and "VITA NEXT STEP" in m.content
+        for prompt in model.prompts
+        for m in prompt
+    )
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {},
+        {"nextStep": {"kind": "new_dose", "basis": "due_dose"}},
+        {"nextStep": {"kind": "log_medication", "basis": "pending_task"}},
+        {"nextStep": {"kind": "complete_assessment", "basis": "pending_task"}},
+        {"nextStep": {"kind": "log_weight", "basis": "pending_vitals_without_weight", "value": 70}},
+    ],
+)
+async def test_invalid_next_step_does_not_reach_prompt(data, backend):
+    install, _ = backend
+    install(envelope(data=data))
+    result = await read_context("next_step", "a")
+    assert result.status == "unavailable"
+    assert result.data is None
+    assert result.actions == []
+
+
+@pytest.mark.parametrize("question", ["Hola Vita", "How does a health assessment work?"])
+def test_greetings_and_general_questions_do_not_request_next_step(question):
+    assert capability_scope(question) != "next_step"
 
 
 @pytest.mark.parametrize("args", [{"user_id": "other"}, {"userId": "other"}, {"date": "tomorrow"}])

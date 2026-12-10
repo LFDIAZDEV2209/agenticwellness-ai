@@ -25,6 +25,7 @@ from app.agents.prompts import (
     SERVICE_DELIVERY_POLICY,
     TEXT_DELIVERY_POLICY,
     VITA_CAPTURE_POLICY,
+    VITA_NEXT_STEP_POLICY,
     VOICE_DELIVERY_POLICY,
     WHATSAPP_DATA_POLICY,
     WHATSAPP_FORMAT_POLICY,
@@ -499,6 +500,10 @@ def make_agent_node(
         # Orientación educativa permitida sin diagnosticar (separada del prompt
         # fijado para la versión de voz de ElevenLabs).
         system_blocks.append(GENERATION_POLICY if protected else PATIENT_GUIDANCE_POLICY)
+        if any(t.name == "get_my_next_step" for t in active_tools) or any(
+            isinstance(m, ToolMessage) and m.name == "get_my_next_step" for m in history
+        ):
+            system_blocks.append(VITA_NEXT_STEP_POLICY)
         if final_response:
             system_blocks.append(
                 "FINAL ANSWER: All authorized reads for this turn are already supplied. "

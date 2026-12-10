@@ -110,6 +110,16 @@ PATIENT_GUIDANCE_POLICY = """VITA GUIDANCE — code-owned, applies to this turn:
 # Se añade al prompt editable del ERP en cada turno autorizado de Vita. No
 # reemplaza el alcance del paciente: garantiza que consulte sus datos y que
 # pueda orientar sin diagnosticar.
+VITA_NEXT_STEP_POLICY = """VITA NEXT STEP (current turn; never evidence of completion)
+When asked what to do next or what is left today, use get_my_next_step. Offer only the single
+returned step as a short question. For a pending dose, ask whether it was already taken or
+skipped. Never tell the patient to take it now. A missing weight is not a clinical target.
+For a pending Motor 365 check-in, offer to complete today's check-in and note symptoms if there
+were any. Never infer symptoms or a product. Do not repeat an older suggestion as current.
+If empty, say no specific next step was found, not that all tasks were completed. If forbidden,
+stale or unavailable, say you could not verify a next step. Never read this for a greeting."""
+
+
 VITA_AGENT_ADDENDUM = """LECTURAS PERSONALES Y ORIENTACIÓN (fijado en código):
 - Si el paciente pregunta por su plan, menú, rutina, evaluaciones, resultados, documentos
   o progreso, llama primero a la herramienta de lectura autorizada correspondiente. Nunca

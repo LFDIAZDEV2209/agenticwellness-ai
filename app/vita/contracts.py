@@ -19,7 +19,7 @@ from pydantic import (
 )
 from pydantic.alias_generators import to_camel
 
-Scope = Literal["day", "nutrition", "assessments", "podcast", "exercise", "progress"]
+Scope = Literal["day", "nutrition", "assessments", "podcast", "exercise", "progress", "next_step"]
 
 
 class AppAction(BaseModel):
@@ -45,6 +45,49 @@ class ContextEnvelope(BaseModel):
 
 class EmptyArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class NextStep(EmptyArguments):
+    model_config = ConfigDict(alias_generator=to_camel, serialize_by_alias=True, extra="forbid")
+
+    kind: Literal[
+        "log_medication",
+        "log_supplement",
+        "complete_assessment",
+        "log_weight",
+        "complete_checkin",
+        "log_meal",
+        "open_podcast",
+        "open_exercise",
+        "review_vitals_task",
+    ]
+    basis: Literal[
+        "due_dose",
+        "pending_assignment",
+        "pending_vitals_without_weight",
+        "pending_motor_checkin",
+        "pending_task",
+    ]
+
+    @model_validator(mode="after")
+    def consistent_basis(self) -> Self:
+        expected = {
+            "log_medication": "due_dose",
+            "log_supplement": "due_dose",
+            "complete_assessment": "pending_assignment",
+            "log_weight": "pending_vitals_without_weight",
+        }.get(self.kind, "pending_task")
+        if self.basis != expected and not (
+            self.kind == "complete_checkin" and self.basis == "pending_motor_checkin"
+        ):
+            raise ValueError("El siguiente paso no coincide con su evidencia")
+        return self
+
+
+class NextStepData(EmptyArguments):
+    model_config = ConfigDict(alias_generator=to_camel, serialize_by_alias=True, extra="forbid")
+
+    next_step: NextStep
 
 
 class VitalsArguments(EmptyArguments):
