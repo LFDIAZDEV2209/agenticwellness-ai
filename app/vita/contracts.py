@@ -43,6 +43,19 @@ class ContextEnvelope(BaseModel):
     sources: list[dict[str, Any] | str] = Field(default_factory=list)
 
 
+NextStepKind = Literal[
+    "log_medication",
+    "log_supplement",
+    "complete_assessment",
+    "log_weight",
+    "complete_checkin",
+    "log_meal",
+    "open_podcast",
+    "open_exercise",
+    "review_vitals_task",
+]
+
+
 class EmptyArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -50,17 +63,7 @@ class EmptyArguments(BaseModel):
 class NextStep(EmptyArguments):
     model_config = ConfigDict(alias_generator=to_camel, serialize_by_alias=True, extra="forbid")
 
-    kind: Literal[
-        "log_medication",
-        "log_supplement",
-        "complete_assessment",
-        "log_weight",
-        "complete_checkin",
-        "log_meal",
-        "open_podcast",
-        "open_exercise",
-        "review_vitals_task",
-    ]
+    kind: NextStepKind
     basis: Literal[
         "due_dose",
         "pending_assignment",
