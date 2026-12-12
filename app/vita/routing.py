@@ -417,6 +417,13 @@ def capability_scope(text: str, *, unambiguous: bool = False) -> str | None:
     """Atajos a lecturas; los datos reales y sus permisos siempre vienen de BACK."""
     text = _positive_text(text)
     question = re.sub(r"^vita[ ,¿]+", "", text.strip("¿?¡! .,;"))
+    # ASR puede separar saludo y pregunta con puntuación y palabras inciertas.
+    if re.fullmatch(
+        r"(?:(?:hola|hey|hi|hello)[ ,.!]*(?:vita[ ,.!]*)?(?:[a-z .]{1,40}[.,] *)?[¿ ]*)?"
+        r"(?:(?:por )?donde (?:empiezo|comienzo)(?: hoy)?|where (?:do|should) i start(?: today)?)",
+        question,
+    ) and not re.search(r"\b(?:y|and|tambien|also|ademas|mi|my|no)\b", question):
+        return "next_step"
     if re.fullmatch(
         r"(?:que me (?:falta|queda)(?: por hacer)?(?: hoy)?|"
         r"que (?:hago|debo hacer|puedo hacer|tengo que hacer) (?:ahora|hoy|despues|primero)|"
@@ -430,7 +437,10 @@ def capability_scope(text: str, *, unambiguous: bool = False) -> str | None:
         return "next_step"
     # Atajo conservador: las peticiones coordinadas mantienen el planificador,
     # aunque sus partes parezcan compartir scope. No inferir una sola intención.
-    if unambiguous and re.search(r"\b(y|and|ademas|also|tambien|junto|plus)\b", text):
+    coordinated = re.sub(
+        r"\b(?:alimentos y (?:las )?porciones|foods? and (?:the )?portions?)\b", "", text
+    )
+    if unambiguous and re.search(r"\b(y|and|ademas|also|tambien|junto|plus)\b", coordinated):
         return None
     # Una pregunta conceptual/documental nunca se convierte en una lectura
     # personal por contener «tests», «ejercicios» o «rutina».

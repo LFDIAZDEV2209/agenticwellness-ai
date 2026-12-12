@@ -69,6 +69,7 @@ from app.vita.context_builder import (
     estimate_tokens,
 )
 from app.vita.routing import LEGACY_APPLICATION_NAME, application_name_reply, service_query
+from app.voice.answers import direct_answer, next_step_reply
 from app.voice.delivery import format_voice_answer, voice_turn_has_results
 
 logger = logging.getLogger(__name__)
@@ -374,7 +375,11 @@ def _tool_catalog_failure(
         culprits or ["(resolución del perfil)"],
         type(exc).__name__,
     )
-    language = detect_turn_language(state) or configurable.get("language")
+    language = (
+        configurable.get("language")
+        if configurable.get("voice_session_id")
+        else detect_turn_language(state) or configurable.get("language")
+    )
     response = AIMessage(
         content=(
             "The assistant is temporarily unavailable. Please try again in a few minutes."
@@ -542,7 +547,11 @@ def make_agent_node(
         # El idioma claro del mensaje gana en este turno; si es ambiguo, manda la app.
         # No se guarda el resultado en el estado ni en el checkpointer. El alcance
         # educativo ya está fijado arriba, incluso con perfiles ERP antiguos.
-        language = detect_turn_language(state) or configurable.get("language")
+        language = (
+            configurable.get("language")
+            if configurable.get("voice_session_id")
+            else detect_turn_language(state) or configurable.get("language")
+        )
         if language:
             system_blocks.append(build_language_instruction(language))
             # Política de servicio en el idioma vigente: sin derivación a
@@ -604,6 +613,8 @@ def make_agent_node(
             prompt = _with_attachment_data(context, attachment_block)
         utterance = state.get("input", "")
         product_reply = application_name_reply(utterance, language) if voice else None
+        if voice and product_reply is None:
+            product_reply = next_step_reply(utterance, turn, language)
 
         async def generate(messages):
             if isinstance(model, (PrivateChatOpenAI, PrivateChatAnthropic)):
@@ -690,7 +701,7 @@ def make_agent_node(
                 response = response.model_copy(
                     update={
                         "content": format_voice_answer(
-                            extract_message_text(response.content),
+                            direct_answer(extract_message_text(response.content), language),
                             language=language,
                             has_results=voice_turn_has_results(state),
                             correct_product_name=product_reply is None
