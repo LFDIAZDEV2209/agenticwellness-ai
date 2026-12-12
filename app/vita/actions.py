@@ -7,6 +7,8 @@ from langchain_core.messages import ToolMessage
 from app.vita.capture import PENDING_ARTIFACT
 
 _LABELS = {
+    "complete_exercise": ("Registrar ejercicio", "Log exercise"),
+    "complete_protocol_step": ("Completar paso", "Complete step"),
     "snooze_dose": ("Posponer aviso", "Snooze reminder"),
     "record_symptom": ("Reportar síntoma", "Report symptom"),
     "record_water": ("Registrar agua", "Log water"),
@@ -16,6 +18,8 @@ _LABELS = {
     "record_checkin": ("Registrar ánimo", "Log mood"),
 }
 _FIELDS = {
+    "complete_exercise": ("localDate", "day", "minutes"),
+    "complete_protocol_step": ("step", "localDate"),
     "snooze_dose": ("scheduledAt", "snoozeMinutes"),
     "record_symptom": ("symptom", "severity"),
     "record_water": ("amountMl",),
@@ -49,7 +53,7 @@ def proposal_actions(messages, language):
             ):
                 continue
             program = data.get("program") or {}
-            row = {**data, **program, **(program.get("meal") or {})}
+            row = {**data, **(data.get("protocol") or {}), **program, **(program.get("meal") or {})}
             fields = {
                 key: row[key]
                 for key in (*_FIELDS[message.name], "observedAt")

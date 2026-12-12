@@ -181,6 +181,8 @@ VITA_TOOL_ALLOWLIST = frozenset(
         "record_meal",
         "record_symptom",
         "snooze_dose",
+        "complete_exercise",
+        "complete_protocol_step",
         "record_water",
         "record_checkin",
         "confirm_capture",

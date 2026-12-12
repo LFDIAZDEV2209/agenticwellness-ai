@@ -594,6 +594,18 @@ async def test_runtime_enruta_la_captura_al_planificador_con_tools(monkeypatch, 
     "text,name,args,fields",
     [
         (
+            "Ayer completé mi ejercicio",
+            "complete_exercise",
+            {"when": "yesterday"},
+            {"day": 40, "minutes": 17, "localDate": "2026-12-11"},
+        ),
+        (
+            "Mark protocol chest",
+            "complete_protocol_step",
+            {"step": "chest"},
+            {"step": "chest", "localDate": "2026-12-12"},
+        ),
+        (
             "Quiero que me registres un vaso de agua",
             "record_water",
             {"amount_ml": 250},
@@ -621,6 +633,12 @@ async def test_mobile_capture_proposals(backend, text, name, args, fields):
 
     async def propose(request):
         data = json.loads(request.content)
+        if name == "complete_exercise":
+            assert data.pop("yesterday") is True
+            data["protocol"] = {**fields, "step": "exercise"}
+        if name == "complete_protocol_step":
+            assert data.pop("step") == "chest"
+            data["protocol"] = fields
         if name == "record_water":
             data["program"] = {"meal": data.pop("meal")}
         return httpx.Response(200, json={"token": TOKEN, "expiresAt": _expires(), "data": data})

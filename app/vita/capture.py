@@ -33,6 +33,8 @@ from app.vita.routing import normalize
 MEASUREMENT_TOOL = "record_measurement"
 MEDICATION_TOOL = "record_medication_dose"
 MEAL_TOOL = "record_meal"
+EXERCISE_TOOL = "complete_exercise"
+STEP_TOOL = "complete_protocol_step"
 SYMPTOM_TOOL = "record_symptom"
 SNOOZE_TOOL = "snooze_dose"
 WATER_TOOL = "record_water"
@@ -44,6 +46,8 @@ CAPTURE_PROPOSE_TOOLS = (
     MEAL_TOOL,
     CHECKIN_TOOL,
     WATER_TOOL,
+    EXERCISE_TOOL,
+    STEP_TOOL,
     SYMPTOM_TOOL,
     SNOOZE_TOOL,
 )
@@ -112,6 +116,14 @@ class SnoozeArguments(CaptureArguments):
     snooze_minutes: Literal[15, 30]
 
 
+class ExerciseArguments(CaptureArguments):
+    when: Literal["today", "yesterday"]
+
+
+class ProtocolStepArguments(CaptureArguments):
+    step: Literal["vitals", "diet", "chest"]
+
+
 class WaterArguments(CaptureArguments):
     amount_ml: int = Field(
         strict=True,
@@ -166,6 +178,10 @@ def backend_payload(tool: str, arguments: CaptureArguments) -> dict[str, Any]:
             "scheduledAt": data["scheduled_at"],
             "snoozeMinutes": data["snooze_minutes"],
         }
+    if tool == EXERCISE_TOOL:
+        return {"yesterday": data["when"] == "yesterday"}
+    if tool == STEP_TOOL:
+        return data
     if tool == WATER_TOOL:
         return {"meal": {"mealCode": "agua", "amountMl": data["amount_ml"]}}
     if tool == CHECKIN_TOOL:

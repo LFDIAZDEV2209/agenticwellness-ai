@@ -22,17 +22,21 @@ from pydantic import ValidationError
 from app.vita.capture import (
     CHECKIN_TOOL,
     CONFIRM_TOOL,
+    EXERCISE_TOOL,
     MEAL_TOOL,
     MEASUREMENT_TOOL,
     MEDICATION_TOOL,
     SNOOZE_TOOL,
+    STEP_TOOL,
     SYMPTOM_TOOL,
     WATER_TOOL,
     CaptureArguments,
     CheckinArguments,
+    ExerciseArguments,
     MealArguments,
     MeasurementArguments,
     MedicationDoseArguments,
+    ProtocolStepArguments,
     SnoozeArguments,
     SymptomArguments,
     WaterArguments,
@@ -224,6 +228,18 @@ async def snooze_dose(
     )
 
 
+complete_exercise = _propose_tool(
+    EXERCISE_TOOL,
+    ExerciseArguments,
+    "Propón registrar la sesión del Motor que la persona dice haber completado hoy o ayer. "
+    "No inventes una sesión, una duración ni un cierre. Pide confirmación.",
+)
+complete_protocol_step = _propose_tool(
+    STEP_TOOL,
+    ProtocolStepArguments,
+    "Propón el paso realizado de hoy. Usa record_checkin para ánimo de 1 a 5 y "
+    "complete_exercise para ejercicio. No completa ni cierra nada por sí sola.",
+)
 record_water = _propose_tool(
     WATER_TOOL,
     WaterArguments,
@@ -334,6 +350,8 @@ VITA_CAPTURE_TOOLS: tuple[BaseTool, ...] = (
     record_meal,
     snooze_dose,
     record_symptom,
+    complete_exercise,
+    complete_protocol_step,
     record_water,
     record_checkin,
     confirm_capture,
