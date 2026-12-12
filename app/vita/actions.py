@@ -68,7 +68,11 @@ def proposal_actions(messages, language):
                     "proposalId": proposal["token"],
                     "expiresAt": proposal["expires_at"],
                     "requiresAdditionalConfirmation": proposal["requires_additional_confirmation"],
-                    "resumen": _LABELS[message.name][int(language == "en")],
+                    "resumen": (
+                        ("Comida estimada", "Estimated meal")
+                        if message.name == "record_meal" and data.get("estimated") is True
+                        else _LABELS[message.name]
+                    )[int(language == "en")],
                     "campos": fields,
                 }
             )

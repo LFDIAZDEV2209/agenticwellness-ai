@@ -324,6 +324,8 @@ async def _run_call_with_policy(
     """
     spec = spec_for(call["name"])
     attempts = spec.retries + 1 if spec.idempotent else 1
+    if call["name"] == "record_meal" and call["args"].get("photo") and timeout_cap == 3:
+        timeout_cap = spec.deadline_seconds
     expires = asyncio.get_running_loop().time() + min(spec.deadline_seconds, timeout_cap)
     for attempt in range(attempts):
         try:

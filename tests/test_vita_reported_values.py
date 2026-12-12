@@ -73,3 +73,7 @@ def test_authorized_capture_amounts(tool):
     assert classify_output("Registro de 300 kcal", turn=messages) == "engine_decision"
     assert classify_output("Cambia tu plan a 350 kcal", turn=messages) == "engine_decision"
     assert classify_output("Your target is 350 kcal", turn=messages) == "engine_decision"
+
+    assert classify_output("Estimación de 350 kcal", turn=messages) is None
+    assert classify_output("Estimación de 351 kcal", turn=messages) == "engine_decision"
+    assert classify_output("Meta estimada de 350 kcal", turn=messages) == "engine_decision"

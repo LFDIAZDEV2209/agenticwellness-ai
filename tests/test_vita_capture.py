@@ -679,3 +679,62 @@ async def test_navigation_is_closed_and_current_turn_only():
     )
     assert state["app_actions"] == [{"type": "navigate", "destination": "prof"}]
     assert not model.prompts
+
+
+@pytest.mark.parametrize("photo", [False, True])
+async def test_estimated_meal_proposal_from_food_or_photo(backend, photo):
+    from app.api.routes.chat import _public_actions
+    from app.vita.attachment_context import AttachmentTurnContext
+
+    requests, server = backend
+
+    async def propose(request):
+        body = json.loads(request.content)
+        assert body["meal"] == {"mealCode": "des"}
+        if photo:
+            assert body["estimate"] == {"contentType": "image/jpeg", "photo": "YWJj"}
+        else:
+            assert body["estimate"] == {"foods": [{"name": "pan", "grams": 50}]}
+        return httpx.Response(
+            200,
+            json={
+                "token": TOKEN,
+                "expiresAt": _expires(),
+                "data": {
+                    "tool": "record_meal",
+                    "estimated": True,
+                    "program": {"meal": {"mealCode": "des", "calories": 100}},
+                },
+            },
+        )
+
+    server["propose"] = propose
+    context = AttachmentTurnContext("nonce", "", (), meal_photo=("image/jpeg", b"abc"))
+    args = {"photo": True} if photo else {"foods": [{"name": "pan", "grams": 50}]}
+    reply = "Estimo 100 kcal para el desayuno. ¿Confirmas?"
+    graph, model = capture_graph(
+        call("record_meal", {"meal_code": "des", **args}, "p"), AIMessage(content=reply)
+    )
+    state = await graph.ainvoke(
+        {
+            "input": "Registra mi desayuno de la foto"
+            if photo
+            else "Registra mi desayuno de 50 g de pan"
+        },
+        config=config("text", vita_attachments=context, vita_safety=True),
+    )
+    assert len(requests) == 1 and "YWJj" not in str(model.prompts)
+    (action,) = _public_actions(state, "es")
+    assert action["campos"]["calories"] == 100 and action["resumen"] == "Comida estimada"
+    assert state["messages"][-1].content == reply
+
+
+async def test_food_estimate_cannot_invent_grams(backend):
+    requests, _ = backend
+    graph, _ = capture_graph(
+        call("record_meal", {"meal_code": "des", "foods": [{"name": "pan", "grams": 50}]}, "p"),
+        AIMessage(content="¿Qué cantidad?"),
+    )
+    state = await graph.ainvoke({"input": "Registra mi desayuno de pan"}, config=config("text"))
+    assert not requests
+    assert "ask_for_food_and_grams" in str(tool_results(state, "record_meal"))

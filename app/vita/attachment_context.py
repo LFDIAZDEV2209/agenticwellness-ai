@@ -88,6 +88,8 @@ class AttachmentTurnContext:
     summaries: tuple[AttachmentSummary, ...]
     refs: tuple[dict[str, str], ...] = field(default=())
 
+    meal_photo: tuple[str, bytes] | None = field(default=None, repr=False)
+
     def policy(self) -> str:
         return attachment_policy(self.nonce)
 

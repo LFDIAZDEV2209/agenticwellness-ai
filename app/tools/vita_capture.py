@@ -8,6 +8,7 @@ actual. Ninguna acepta `userId`, `patientId`, canal ni `turnId` como argumento.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import re
 from datetime import datetime
@@ -33,6 +34,7 @@ from app.vita.capture import (
     CaptureArguments,
     CheckinArguments,
     ExerciseArguments,
+    FoodPortion,
     MealArguments,
     MeasurementArguments,
     MedicationDoseArguments,
@@ -92,6 +94,15 @@ async def _propose(
     if when is None:
         return _failure("vita_capture_invalid_date")
     payload = backend_payload(name, parsed)
+    if isinstance(parsed, MealArguments) and parsed.photo:
+        picture = getattr(configurable.get("vita_attachments"), "meal_photo", None)
+        if not picture or capture_channel(configurable) != "vita_chat":
+            return _failure("vita_capture_photo_required")
+        mime, content = picture
+        payload["estimate"] = {
+            "contentType": mime,
+            "photo": base64.b64encode(content).decode("ascii"),
+        }
     # El momento explícito forma parte del contenido; «ahora» no, para que el
     # reintento del mismo mensaje conserve su turnId.
     explicit_when = getattr(parsed, "observed_at", None)
@@ -108,7 +119,7 @@ async def _propose(
             "observedAt": when.isoformat(),
             **payload,
         },
-        _PROPOSE_TIMEOUT,
+        17.0 if "estimate" in payload else _PROPOSE_TIMEOUT,
     )
     if not ok:
         return _failure(str(response))
@@ -140,7 +151,15 @@ async def _propose(
                 {
                     "tool": name,
                     "token": token,
-                    **({"meal": payload["meal"]} if name == MEAL_TOOL else {}),
+                    **(
+                        {
+                            "meal": ((response.get("data") or {}).get("program") or {}).get(
+                                "meal", payload["meal"]
+                            )
+                        }
+                        if name == MEAL_TOOL
+                        else {}
+                    ),
                     "channel": channel,
                     "turn_id": turn_id,
                     "expires_at": expires,
@@ -177,12 +196,68 @@ record_medication_dose = _propose_tool(
     "Propone marcar una toma del día como tomada u omitida. Usa dose_id y scheduled_at de "
     "get_my_medications. NO guarda hasta que el paciente confirme / Propose a dose update.",
 )
-record_meal = _propose_tool(
-    MEAL_TOOL,
-    MealArguments,
-    "Propone registrar una comida del programa (desayuno, almuerzo, merienda o cena) con "
-    "nutrientes opcionales que el paciente indique. NO guarda / Propose logging a meal.",
-)
+
+
+@tool(MEAL_TOOL, response_format="content_and_artifact")
+async def record_meal(
+    meal_code: Literal["des", "alm", "mer", "cen"],
+    state: Annotated[dict, InjectedState],
+    foods: list[FoodPortion] | None = None,
+    photo: bool = False,
+    calories: float | None = None,
+    protein_g: float | None = None,
+    carbs_g: float | None = None,
+    fat_g: float | None = None,
+    fiber_g: float | None = None,
+    observed_at: datetime | None = None,
+) -> ToolResult:
+    """Propón desayuno (des), almuerzo (alm), merienda (mer) o cena (cen).
+    Para Food AI usa foods con nombres y gramos literales o photo para una foto adjunta
+    solicitada. Pide datos si faltan. Indica que es una estimación. Nunca calcules macros.
+    Los nutrientes directos solo pueden provenir del paciente. No guarda la comida.
+    """
+    from app.vita.routing import normalize
+
+    text = normalize(confirmation_text(state, get_config().get("configurable", {})))
+    nutrients = {
+        "calories": calories,
+        "protein_g": protein_g,
+        "carbs_g": carbs_g,
+        "fat_g": fat_g,
+        "fiber_g": fiber_g,
+    }
+    if foods is not None or photo:
+        if (photo and foods is not None) or any(v is not None for v in nutrients.values()):
+            return _failure("vita_capture_ambiguous_meal")
+        if photo and (
+            not re.search(r"\b(?:foto|imagen|photo|picture|image)\b", text)
+            or not re.search(
+                r"\b(?:analiza|estima|registra|anota|log|record|estimate|analyze)\b", text
+            )
+            or re.search(r"\b(?:no|not|never|nunca|don't)\b", text)
+        ):
+            return _failure("vita_capture_photo_required")
+        remaining = text
+        for item in foods or []:
+            name = re.escape(normalize(item.name.strip()))
+            grams = rf"{item.grams}\s*(?:g|gr|gramos|grams)"
+            match = re.search(
+                rf"\b(?:{name}[: ,]+{grams}|{grams}\s+(?:(?:de|of) )?{name})\b", remaining
+            )
+            if not match:
+                return _failure("ask_for_food_and_grams")
+            remaining = remaining[: match.start()] + " " + remaining[match.end() :]
+    return await _propose(
+        MEAL_TOOL,
+        MealArguments,
+        {
+            "meal_code": meal_code,
+            "foods": foods,
+            "photo": photo,
+            "observed_at": observed_at,
+            **nutrients,
+        },
+    )
 
 
 @tool(SYMPTOM_TOOL, response_format="content_and_artifact")

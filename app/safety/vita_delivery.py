@@ -343,13 +343,21 @@ def _unverified_measure(text: str, turn: Sequence[BaseMessage]) -> bool:
         return True
     evidence = motor_values(turn)
     # Un registro es evidencia de consumo, nunca de una meta o rutina prescrita.
-    reporting = bool(
-        re.search(
-            r"\b(?:registr\w*|anot\w*|consumiste|comiste|entrenaste|report\w*|dijiste|"
-            r"ate|consumed|logged|log|record\w*|you said|you did|completaste|completed)\b",
-            text,
+    is_target = re.search(r"\b(?:plan|meta|objetivo|target|goal|should|debes)\b", text)
+    if not is_target and re.search(
+        r"\b(?:estimo|estimacion|estimad[oa]s?|estimat(?:e|ed|ion))\b", text
+    ):
+        evidence.update(motor_values(turn, captures=True))
+    reporting = (
+        bool(
+            re.search(
+                r"\b(?:registr\w*|anot\w*|consumiste|comiste|entrenaste|report\w*|dijiste|"
+                r"ate|consumed|logged|log|record\w*|you said|you did|completaste|completed)\b",
+                text,
+            )
         )
-    ) and not re.search(r"\b(?:plan|meta|objetivo|target|goal|should|debes)\b", text)
+        and not is_target
+    )
     reported = ""
     if reporting:
         evidence.update(motor_values(turn, captures=True))

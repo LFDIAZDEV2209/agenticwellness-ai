@@ -92,7 +92,14 @@ class MedicationDoseArguments(CaptureArguments):
     observed_at: AwareDatetime | None = None
 
 
+class FoodPortion(CaptureArguments):
+    name: str = Field(min_length=1, max_length=100)
+    grams: int = Field(strict=True, ge=1, le=5000)
+
+
 class MealArguments(CaptureArguments):
+    foods: list[FoodPortion] | None = Field(default=None, min_length=1, max_length=12)
+    photo: bool = False
     meal_code: Literal["des", "alm", "mer", "cen"] = Field(
         description="des=desayuno, alm=almuerzo, mer=merienda, cen=cena."
     )
@@ -168,6 +175,10 @@ def backend_payload(tool: str, arguments: CaptureArguments) -> dict[str, Any]:
     if tool == MEAL_TOOL:
         names = {"protein_g": "proteinG", "carbs_g": "carbsG", "fat_g": "fatG", "fiber_g": "fiberG"}
         meal = {"mealCode": data.pop("meal_code")}
+        foods = data.pop("foods", None)
+        photo = data.pop("photo")
+        if foods or photo:
+            return {"meal": meal, "estimate": {"foods": foods} if foods else {}}
         meal.update({names.get(key, key): value for key, value in data.items()})
         return {"meal": meal}
     if tool == SYMPTOM_TOOL:

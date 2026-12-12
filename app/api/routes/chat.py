@@ -276,7 +276,17 @@ async def _prepare_attachments(request: ChatRequest, thread_id: str, session):
     if len(rows) != len(ids) or any(row.thread_id not in (None, thread_id) for row in rows):
         raise HTTPException(status_code=404, detail="vita_attachment_not_found")
     extracted = await asyncio.gather(*(extract_attachment(row) for row in rows))
-    return build_turn_context(extracted)
+    context = build_turn_context(extracted)
+    if (
+        len(rows) == 1
+        and rows[0].kind == "image"
+        and get_settings().vita_capture_enabled
+        and not get_settings().provider_privacy_block_remote_vision
+    ):
+        from dataclasses import replace
+
+        context = replace(context, meal_photo=(rows[0].content_type, rows[0].content))
+    return context
 
 
 def _attachment_results(context) -> list[ChatAttachmentResult]:
