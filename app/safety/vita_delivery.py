@@ -278,7 +278,7 @@ _MACROS = {
 
 def _grounded_grams(match: re.Match, number: Decimal, evidence: set[tuple[str, Decimal]]) -> bool:
     """Vincula el peso al alimento o macro contiguo, nunca a otra cifra del menú."""
-    left = match.string[: match.start()].rstrip(" :(|·-\u2013\u2014")
+    left = match.string[: match.start()].rstrip(" ,:(|·-\u2013\u2014")
     right = match.string[match.end() :].lstrip()
     qualifier = re.match(r"(?:de|of) ", right)
     if qualifier:
@@ -287,7 +287,7 @@ def _grounded_grams(match: re.Match, number: Decimal, evidence: set[tuple[str, D
     def adjacent(label: str) -> bool:
         if not label:
             return False
-        before = not qualifier and (" " + left).endswith(" " + label)
+        before = not qualifier and bool(re.search(r"(?<!\w)" + re.escape(label) + r"$", left))
         after = right.startswith(label) and not right[len(label) : len(label) + 1].isalnum()
         return before or after
 

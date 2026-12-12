@@ -72,7 +72,33 @@ def _portions(items):
                 yield f"food:{label}", item.get("grams")
 
 
+def latest_checkin(data):
+    entries = []
+    for log in _objects(data.get("checkIns")):
+        adherence = log.get("adherence")
+        if type(adherence) not in (int, Decimal) or not 0 <= adherence <= 1:
+            continue
+        try:
+            day = date.fromisoformat(log.get("date"))
+            if day <= date.fromisoformat(data.get("todayLocalDate")):
+                entries.append((day, adherence))
+        except (ValueError, TypeError):
+            continue
+    if entries:
+        day, adherence = max(entries)
+        return {"date": day.isoformat(), "adherencePercent": adherence * 100}
+    return None
+
+
 def _activity(data):
+    rewards = data.get("rewards")
+    if isinstance(rewards, dict):
+        yield "points", rewards.get("balance")
+        yield "level", rewards.get("level")
+    latest = latest_checkin(data)
+    if latest:
+        yield "adherence", latest["adherencePercent"]
+    yield "day", data.get("day")
     if type(data.get("streak")) is int:
         yield "streak", data["streak"]
     try:
@@ -208,6 +234,8 @@ def motor_values(turn: Sequence[BaseMessage], *, captures=False) -> set[tuple[st
             if type(value) not in (int, Decimal):
                 continue
             number = Decimal(value)
-            if number.is_finite() and (number > 0 or (unit == "streak" and number == 0)):
+            if number.is_finite() and (
+                number > 0 or (unit in {"streak", "points", "adherence"} and number == 0)
+            ):
                 values.add((unit, number))
     return values

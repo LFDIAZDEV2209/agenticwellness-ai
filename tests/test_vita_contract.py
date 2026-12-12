@@ -383,7 +383,12 @@ async def test_spoken_breakfast_portions(question, language, backend):
     )
     name = f"get_my_{capability_scope(question, unambiguous=True)}"
     assert name == "get_my_nutrition"
-    model = RecordingFakeModel(responses=[AIMessage(content="Hey, I'm Vita.")])
+    draft = (
+        "Hey, I'm Vita. Your breakfast includes Greek yogurt (175 g) and whole wheat bread (70 g)."
+        if language == "en"
+        else "¡Hola! Para desayunar tienes yogur griego natural (175 g) y pan integral (70 g)."
+    )
+    model = RecordingFakeModel(responses=[AIMessage(content=draft)])
     graph = build_graph(
         model=model, tools=[TOOLS_BY_NAME[name]], prepare_tools=[name], checkpointer=MemorySaver()
     )
@@ -400,7 +405,8 @@ async def test_spoken_breakfast_portions(question, language, backend):
         },
     )
     assert len(requests) == 1
-    assert not model.prompts
+    assert len(model.prompts) == 1
     spoken = result["messages"][-1].content
     assert "175 g" in spoken and "70 g" in spoken
-    assert ("Greek yogurt" if language == "en" else "Yogur griego natural") in spoken
+    assert ("Greek yogurt" if language == "en" else "yogur griego natural") in spoken
+    assert "Hola" not in spoken and "Hey" not in spoken
