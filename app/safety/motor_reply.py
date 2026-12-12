@@ -37,6 +37,22 @@ and latestCheckIn.adherencePercent if present. Avoid claims about completed work
 Only mention streak as the exact digit count in days, including zero."""
 
 
+def headache_reply(data, language):
+    # El objetivo diario no es una pauta para el síntoma.
+    nutrition = data.get("nutrition")
+    water = nutrition.get("waterMl") if isinstance(nutrition, dict) else None
+    has_target = type(water) is int and water > 0
+    if language == "en":
+        reply = "I'm sorry your head hurts. Please talk to your care team about the pain."
+        if has_target:
+            reply += f" Your plan lists a daily water target of {water} ml."
+    else:
+        reply = "Siento que te duela la cabeza. Coméntale el dolor a tu profesional de salud."
+        if has_target:
+            reply += f" En tu plan, la meta diaria de agua es de {water} ml."
+    return reply
+
+
 def _rows(rows):
     return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
 

@@ -413,8 +413,21 @@ def capture_query(text: str) -> bool:
     return bool(record_verb or (report and not question))
 
 
+def headache_report(text: str) -> bool:
+    # Solo el reporte simple, sin indicaciones, cambios de dosis ni señales adicionales.
+    return bool(
+        re.fullmatch(
+            r"(?:(?:hola[ ,]+)?(?:vita[ ,]+)?(?:hoy )?(?:me duele la cabeza|tengo dolor de cabeza)"
+            r"|i have a headache|my head hurts)[.!]?",
+            normalize(text.strip()),
+        )
+    )
+
+
 def capability_scope(text: str, *, unambiguous: bool = False) -> str | None:
     """Atajos a lecturas; los datos reales y sus permisos siempre vienen de BACK."""
+    if headache_report(text):
+        return "nutrition"
     text = _positive_text(text)
     question = re.sub(r"^vita[ ,¿]+", "", text.strip("¿?¡! .,;"))
     if re.fullmatch(
