@@ -37,6 +37,39 @@ and latestCheckIn.adherencePercent if present. Avoid claims about completed work
 Only mention streak as the exact digit count in days, including zero."""
 
 
+def plan_reason_reply(data, topic, language):
+    """Use the localized explanation verbatim. Do not infer causes from check-ins."""
+    en = language == "en"
+    if not data:
+        return (
+            "I couldn't load today's plan. Shall we try again?"
+            if en
+            else "No pude consultar tu plan de hoy. ¿Lo intentamos de nuevo?"
+        )
+    terms = {
+        "nutrition": r"menu|cena|comida|alimentos?|dinner|food|meals?",
+        "exercise": r"ejercicios?|entrenamiento|sesion|workouts?|exercise|training|session",
+    }
+    selected = []
+    for row in _rows(data.get("why")):
+        reason = row.get("en" if en else "es")
+        if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 280:
+            continue
+        if topic != "day" and not re.search(rf"\b(?:{terms[topic]})\b", normalize(reason)):
+            continue
+        if reason.strip() not in selected:
+            selected.append(reason.strip())
+        if len(selected) == 2:
+            break
+    if selected:
+        return " ".join(selected)
+    return (
+        "Today's plan doesn't give a reason for that change. Shall we review it together?"
+        if en
+        else "Tu plan de hoy no indica el motivo de ese cambio. ¿Lo repasamos juntos?"
+    )
+
+
 def headache_reply(data, language):
     # El objetivo diario no es una pauta para el síntoma.
     nutrition = data.get("nutrition")

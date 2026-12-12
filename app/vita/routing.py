@@ -417,6 +417,39 @@ def capture_query(text: str) -> bool:
     return bool(record_verb or (report and not question))
 
 
+def plan_reason_topic(text: str) -> str | None:
+    """Only a standalone request to explain the current plan, never a mutation."""
+    question = normalize(text).strip("¿?¡! .")
+    match = re.fullmatch(
+        r"(?:(?:(?:explicame |me explicas )?por que (?:cambio |se ajusto |esta |hoy )?)"
+        r"(?:mi |el |la |este |esta )?"
+        r"|(?:explain )?why (?:did |is |has )?(?:my |today's |the )?)"
+        r"(?P<item>plan nutricional|menu|cena|comida|dieta|meal plan|dinner|nutrition plan|"
+        r"sesion|ejercicio|entrenamiento|rutina|workout|exercise|training|plan)"
+        r"(?: de hoy| hoy| today)?"
+        r"(?: (?:es |esta )?(?:mas suave|mas ligero|mas ligera|en pausa|diferente|"
+        r"mas simple|cambio|change|changed|different|simpler|easier|lighter|on hold))?"
+        r"(?: hoy| today)?",
+        question,
+    )
+    if not match:
+        return None
+    item = match["item"]
+    if item == "plan":
+        return "day"
+    if item in {
+        "sesion",
+        "ejercicio",
+        "entrenamiento",
+        "rutina",
+        "workout",
+        "exercise",
+        "training",
+    }:
+        return "exercise"
+    return "nutrition"
+
+
 def headache_report(text: str) -> bool:
     # Solo el reporte simple, sin indicaciones, cambios de dosis ni señales adicionales.
     return bool(
@@ -430,6 +463,8 @@ def headache_report(text: str) -> bool:
 
 def capability_scope(text: str, *, unambiguous: bool = False) -> str | None:
     """Atajos a lecturas; los datos reales y sus permisos siempre vienen de BACK."""
+    if plan_reason_topic(text):
+        return "day"
     if headache_report(text):
         return "nutrition"
     text = _positive_text(text)

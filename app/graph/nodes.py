@@ -51,6 +51,7 @@ from app.safety.motor_reply import (
     direct_motor_reply,
     headache_reply,
     motor_context,
+    plan_reason_reply,
 )
 from app.safety.vita_delivery import (
     GENERATION_POLICY,
@@ -78,6 +79,7 @@ from app.vita.routing import (
     LEGACY_APPLICATION_NAME,
     application_name_reply,
     headache_report,
+    plan_reason_topic,
     service_query,
 )
 from app.voice.answers import direct_answer, next_step_reply
@@ -651,6 +653,13 @@ def make_agent_node(
                 if language == "en"
                 else "Toca el acceso para abrir esa pantalla."
             )
+        elif (
+            protected
+            and direct_scope == "day"
+            and not attachments
+            and (topic := plan_reason_topic(configurable.get("voice_user_text") or utterance))
+        ):
+            product_reply = plan_reason_reply(data if scope == "day" else {}, topic, language)
         elif protected and headache_report(configurable.get("voice_user_text") or utterance):
             product_reply = headache_reply(data if scope == "nutrition" else {}, language)
         if voice and product_reply is None:

@@ -3,7 +3,8 @@
 import re
 from decimal import Decimal
 
-from app.safety.motor_evidence import motor_values
+from app.safety.motor_evidence import current_motor_read, motor_values
+from app.vita.routing import normalize
 
 _ACTIVITY = re.compile(
     r"\b(?:ejercicios?|rutinas?|entrenamientos?|sesion(?:es)? de ejercicio|actividad fisica|"
@@ -45,6 +46,33 @@ def _unverified_progress(text, turn):
     return any((key, Decimal(number)) not in values for key, number in claims)
 
 
+# A cause in Motor365's explanation can refer to a symptom the patient logged,
+# or to the effect of a streak on progression. Neither is a completed workout.
+_ADJUSTMENT_CAUSE = re.compile(
+    r"\b(?:(?:dolor|mareo|energia|cansancio) que registraste|"
+    r"(?:pain|energy) you logged|you logged (?:feeling tired|dizziness)|"
+    r"al retomar despues de tu racha|por tu racha, la progresion|"
+    r"after your streak|your streak moves your workout progression)\b"
+)
+
+
+def _without_adjustment_cause(sentence, turn):
+    if not _ADJUSTMENT_CAUSE.search(sentence):
+        return sentence
+    scope, data = current_motor_read(turn)
+    reasons = data.get("why")
+    if scope not in {"day", "exercise"} or not isinstance(reasons, list):
+        return sentence
+    for row in reasons:
+        if not isinstance(row, dict):
+            continue
+        for lang in ("es", "en"):
+            reason = row.get(lang)
+            if isinstance(reason, str) and normalize(reason).strip(" .!?") == sentence.strip():
+                return _ADJUSTMENT_CAUSE.sub(" ", sentence)
+    return sentence
+
+
 def unverified_activity(text, turn):
     if _unverified_progress(text, turn):
         return True
@@ -52,6 +80,7 @@ def unverified_activity(text, turn):
     for sentence in re.split(r"(?<!\d)[.!?;\n]+|[!?;\n]+|\.(?!\d)", text):
         if not sentence:
             continue
+        sentence = _without_adjustment_cause(sentence, turn)
         activity = _ACTIVITY.search(sentence)
         series = _SERIES.search(sentence)
         exercise = _TRAINED.search(sentence) or (activity and (_DONE.search(sentence) or series))
