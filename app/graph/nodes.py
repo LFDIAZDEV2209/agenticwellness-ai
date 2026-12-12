@@ -611,7 +611,7 @@ def make_agent_node(
                 turn_start = state.get("turn_start_index", 0)
                 prior_input = _latest_user_text(list(state.get("messages", []))[:turn_start])
                 reason = emergency_delivery_reason(candidate, utterance, prior_input)
-                reason = reason or classify_output(candidate)
+                reason = reason or classify_output(candidate, turn=state["messages"][turn_start:])
                 if reason:
                     await adispatch_custom_event(
                         SAFETY_EVENT, {"reason": reason, "fingerprint": fingerprint(candidate)}

@@ -20,3 +20,9 @@ Prefijo /api/v1/internal/vita/. Lecturas por GET con identidad de sesión, nunca
 | swap_meal | día, comida, opción publicada → propuesta | pendiente contrato de selección | Revalidar disponibilidad y versión |
 
 Las últimas tres filas están deshabilitadas. Requieren propuesta con identidad y versión, resumen visible, confirmación explícita independiente del modelo, caducidad e idempotencia. Cancelar o dejar vencer no debe escribir.
+
+## Comunicar el plan sin decidir sus cifras
+
+KAN-164 permite citar la energía, los gramos de cada macronutriente o ingrediente y la duración o las series de ejercicio que devolvió el Motor 365 en el turno actual. El control usa el nombre de la herramienta y el identificador de la llamada. Exige una respuesta correcta y la fuente Motor365 en las lecturas de contexto. En el resumen del paciente y la lectura nutricional ampliada solo consulta el objeto `motor365`. La reproducción de voz se comprueba contra el turno que produjo el audio.
+
+Cada cantidad se compara sin redondear, en su unidad. Para los gramos, Vita debe colocar el nombre del alimento o del nutriente junto a la cantidad. Una porción de 175 g de yogur no autoriza 175 g de proteína. Las notas, el historial, los documentos y las cifras introducidas en la pregunta carecen de autoridad para definir el plan. Una cantidad sin respaldo o una indicación de cambio bloquea la respuesta completa. Se mantienen las reglas clínicas y de emergencias.

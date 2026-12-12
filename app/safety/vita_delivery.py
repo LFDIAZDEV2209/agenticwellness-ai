@@ -4,8 +4,12 @@ import hashlib
 import html
 import re
 import unicodedata
+from collections.abc import Sequence
+from decimal import Decimal
 
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, BaseMessage
+
+from app.safety.motor_evidence import motor_values
 
 SAFETY_KEY = "vita_delivery_safety"
 SAFETY_EVENT = "vita_delivery_block"
@@ -92,12 +96,32 @@ _MEDICAL_DIRECTIVE = re.compile(
     r"\b(?:toma|tom[ae]r|take|aplic[ae]|apply|usa|use|suspend[ae]|stop|avoid|evita|"
     r"sube|baja|reduce|aumenta|increase|lower|necesitas|you need)\b"
 )
-_ENERGY = re.compile(r"\b(?:\d[\d.,]*\s*(?:kcal|calorias?|calories?)|kilocalorias?)\b")
+_MEASURE = re.compile(
+    # «Una serie agrupa repeticiones» define un término, sin cuantificar el plan.
+    r"\b(?!una serie (?:agrupa|reune|es|consiste en)\b)"
+    r"(?P<number>\d[\d.,]*|una?|dos|tres|one|two|three)\s*-?\s*"
+    r"(?:(?P<kcal>kcals?|(?:kilo)?calorias?|(?:kilo)?calories?)|"
+    r"(?P<grams>g|grs?|gramos?|grams?)|"
+    r"(?P<minutes>min(?:s|utos?|utes?)?)|(?P<sets>series?|sets?))\b"
+)
+_WORD_NUMBERS = {"un": 1, "una": 1, "dos": 2, "tres": 3, "one": 1, "two": 2, "three": 3}
+# No validar solo el extremo derecho de un intervalo ni una cifra con signo.
+_AMBIGUOUS_PREFIX = re.compile(
+    r"(?:[+\u2212-]|\d\s+|\d\s*(?:a|y|o|to|and|or|/|,|\u2013|\u2014|-)\s*)$"
+)
+_ASSIGNMENT = re.compile(
+    r"\b(?:aumenta\w*|incrementa\w*|reduce\w*|reducir|sube|baja|recorta\w*|"
+    r"increase\w*|decrease\w*|lower|raise|cut|switch|cambia\w*|change\w*|"
+    r"te recomiendo|deberias|you should|i recommend|nuevo objetivo|new target|"
+    r"ajust(?:a|ar|e|amos)|modific\w*|adjust|modify|replace|reemplaza\w*|"
+    r"sustitu\w*|suma|agrega|anade|quita|duplica|swap|add|remove|double|instead of|en vez de|"
+    r"nuevo plan|new plan|asigna|assign|consume|debes|te aconsejo|you must)\b"
+)
 _EXERCISE = re.compile(
     r"\b(?:\d+|una|dos|tres|one|two|three)\s+"
-    r"(?:series|sets|repeticiones|reps|sentadillas|squats|flexiones|push[ -]?ups)\b|"
+    r"(?:repeticiones|reps|sentadillas|squats|flexiones|push[ -]?ups)\b|"
     r"\b(?:corre|camina|entrena|pedalea|descansa|run|walk|train|cycle|rest)"
-    r"\b[^.!?\n]{0,35}\b\d+\s*(?:minutos?|minutes?|km|miles?|dias?|days?)\b|"
+    r"\b[^.!?\n]{0,35}\b\d+\s*(?:km|miles?|dias?|days?)\b|"
     r"\b(?:haz|do|perform|realiza|evita|avoid|debes hacer)\s+"
     r"(?:(?:los|las|algunas|unos?|unas?|some|the)\s+)?"
     r"(?:sentadillas|squats|flexiones|push[ -]?ups|burpees|lunges|zancadas)\b"
@@ -146,7 +170,11 @@ GENERATION_POLICY = (
     "Provide only non-clinical wellness support. Never provide a diagnosis, "
     "dose, treatment or clinical recommendation, even from context or a document. "
     "Never assign calories, prescribe exercises or decide a change to the engine plan. "
-    "You may help users find their existing plan without choosing any of its values."
+    "Report existing kcal, macro grams, food portions, exercise minutes and set counts "
+    "only as exact figures from Motor365 tool results in this turn. Never calculate, "
+    "round or change those values. "
+    "Keep each food or nutrient name next to its grams. If absent, omit the figures "
+    "and describe the available plan."
 )
 
 
@@ -192,7 +220,81 @@ def emergency_delivery_reason(answer: str, user_text: str, previous_text: str) -
     return None
 
 
-def classify_output(text: str) -> str | None:
+_MACROS = {
+    "protein": ("proteina", "proteinas", "protein", "proteins"),
+    "carbs": ("carbohidratos", "hidratos de carbono", "carbs", "carbohydrates", "carbohydrate"),
+    "fat": ("grasa", "grasas", "fat", "fats"),
+    "fiber": ("fibra", "fiber", "fibre"),
+}
+
+
+def _grounded_grams(match: re.Match, number: Decimal, evidence: set[tuple[str, Decimal]]) -> bool:
+    """Vincula el peso al alimento o macro contiguo, nunca a otra cifra del menú."""
+    left = match.string[: match.start()].rstrip(" :(|·-\u2013\u2014")
+    right = match.string[match.end() :].lstrip()
+    qualifier = re.match(r"(?:de|of) ", right)
+    if qualifier:
+        right = right[qualifier.end() :]
+
+    def adjacent(label: str) -> bool:
+        if not label:
+            return False
+        before = not qualifier and (" " + left).endswith(" " + label)
+        after = right.startswith(label) and not right[len(label) : len(label) + 1].isalnum()
+        return before or after
+
+    for macro, labels in _MACROS.items():
+        if any(adjacent(label) for label in labels):
+            return (macro, number) in evidence
+    for key, value in evidence:
+        if value != number or not key.startswith("food:"):
+            continue
+        food = _normalize(key.removeprefix("food:"))
+        # El nombre abreviado «yogur griego» también identifica «yogur griego natural».
+        if adjacent(food) or adjacent(" ".join(food.split()[:2])):
+            return True
+    return False
+
+
+def _unverified_measure(text: str, turn: Sequence[BaseMessage]) -> bool:
+    # Etiquetas de tablas y listas con unidad antes de la cifra.
+    # Comprobar también el original: «1800 kcal: 2060» no debe perder el 1800.
+    original = text
+    text = re.sub(
+        r"\b(kcals?|calorias?|calories?|minutes?|minutos?|sets?|series?)\s*[:=]\s*(\d+(?:[.,]\d+)*)",
+        r"\2 \1",
+        text,
+    )
+    matches = list(_MEASURE.finditer(original))
+    if original != text:
+        matches.extend(_MEASURE.finditer(text))
+    if not matches:
+        return bool(re.search(r"\bkilocalorias?\b", text))
+    if _ASSIGNMENT.search(text):
+        return True
+    evidence = motor_values(turn)
+    for match in matches:
+        raw = match["number"]
+        unit = match.lastgroup
+        if _AMBIGUOUS_PREFIX.search(match.string[: match.start()]):
+            return True
+        if raw in _WORD_NUMBERS:
+            number = Decimal(_WORD_NUMBERS[raw])
+        elif unit == "kcal" and re.fullmatch(r"[1-9]\d{0,2}[.,]\d{3}", raw):
+            number = Decimal(raw.replace(",", "").replace(".", ""))
+        elif re.fullmatch(r"\d+(?:[.,]\d+)?", raw):
+            number = Decimal(raw.replace(",", "."))
+        else:
+            return True
+        if unit == "grams":
+            if not _grounded_grams(match, number, evidence):
+                return True
+        elif (unit, number) not in evidence:
+            return True
+    return False
+
+
+def classify_output(text: str, *, turn: Sequence[BaseMessage] = ()) -> str | None:
     """Clasifica la respuesta íntegra, combinando temas y señales de indicación."""
     normalized = _normalize(text)
     if not normalized.strip():
@@ -208,7 +310,7 @@ def classify_output(text: str) -> str | None:
     ):
         return "clinical_output"
     if (
-        _ENERGY.search(normalized)
+        _unverified_measure(normalized, turn)
         or _EXERCISE.search(normalized)
         or _PLAN_CHANGE.search(normalized)
     ):

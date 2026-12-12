@@ -325,19 +325,21 @@ async def completion(
                     await history_service.before_turn_locked(base_graph, config)
                     await voice_store.check_current(admission, completed_ok=True)
                     current = await base_graph.aget_state(config)
-                    replay_message = next(
+                    messages = (current.values or {}).get("messages", [])
+                    replay_index = next(
                         (
-                            m
-                            for m in (current.values or {}).get("messages", [])
+                            i
+                            for i, m in enumerate(messages)
                             if m.id == admission.response_message_id
                         ),
                         None,
                     )
-                    if replay_message is None:
+                    if replay_index is None:
                         raise VoiceContextError("voice_receipt_without_checkpoint", 409)
+                    replay_message = messages[replay_index]
                     saved = extract_message_text(replay_message.content)
                     stored_reason = safety_reason(replay_message)
-                    reason = stored_reason or classify_output(saved)
+                    reason = stored_reason or classify_output(saved, turn=messages[:replay_index])
                     if reason and not stored_reason:
                         audit = TurnTraceCollector(
                             thread_id=config["configurable"]["thread_id"],
