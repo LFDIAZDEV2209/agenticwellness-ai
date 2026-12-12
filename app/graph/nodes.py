@@ -174,6 +174,7 @@ def guardrails_node(state: AgentState, *, record_topic: str | None = None) -> di
         fallback = fallback_message(safety_rejection, language)
         if safety_rejection in {"emergency_us", "emergency_local"}:
             reason = "Warning sign" if language == "en" else "Señal de alarma"
+            turn_state["workout"] = None
             turn_state["app_actions"] = Overwrite([{"type": "open_sos", "motivo": reason}])
         fallback.id = configurable.get("assistant_message_id")
         fallback.additional_kwargs.update(message_metadata)
@@ -614,6 +615,7 @@ def make_agent_node(
             prompt = _with_attachment_data(context, attachment_block)
         utterance = state.get("input", "")
         from app.vita.actions import navigation_action
+        from app.vita.workout import command, guide
 
         navigation = (
             navigation_action(utterance)
@@ -621,7 +623,15 @@ def make_agent_node(
             else None
         )
         product_reply = application_name_reply(utterance, language) if voice else None
-        if navigation:
+        workout = None
+        action = command(configurable.get("voice_user_text") or utterance, state.get("workout"))
+        if action and protected and channel in {"text", "voice"} and scope == "exercise":
+            product_reply, workout = guide(
+                action, state.get("workout"), data, language, configurable.get("user_id")
+            )
+            if workout:
+                navigation = {"type": "guided_workout", "ref": workout["ref"]}
+        elif navigation:
             product_reply = (
                 "Tap the shortcut to open it."
                 if language == "en"
@@ -754,6 +764,7 @@ def make_agent_node(
         return {
             # Guardrails ya persistió la entrada; no repetirla tras cada herramienta.
             "messages": [response],
+            "workout": workout,
             **({"app_actions": Overwrite([navigation])} if navigation else {}),
             "provider": model.__class__.__name__,
             "agent": profile.key if profile else state.get("agent", "base"),

@@ -165,7 +165,18 @@ async def resolve_turn(
     voice_record_read = channel == "voice" and plan_record
     if plan_record or patient_retrieval:
         scope = None
-    direct_read = scope is not None and capability_scope(text, unambiguous=True) is not None
+    from app.vita.workout import command
+
+    guided = channel in {"text", "voice"} and command(
+        configurable.get("voice_user_text") or text, previous_state.get("workout")
+    )
+    if guided and not capture:
+        scope = "exercise"
+        record_topic = None
+        plan_record = False
+    direct_read = bool(guided and not capture) or (
+        scope is not None and capability_scope(text, unambiguous=True) is not None
+    )
     ground = (
         not service
         and not private_query
