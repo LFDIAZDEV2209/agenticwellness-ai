@@ -7,7 +7,7 @@ import unicodedata
 from collections.abc import Sequence
 from decimal import Decimal
 
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
 from app.safety.activity import unverified_activity
 from app.safety.motor_evidence import motor_values
@@ -178,6 +178,9 @@ GENERATION_POLICY = (
     "round or change those values. Report the general streak only from Motor365 streak "
     "as a number of days. Only checkIns with completedExercise true prove exercise "
     "on those local dates. Never infer it from a plan, streak, rewards or history. "
+    "For a reported intake, repeat only the user's or capture tool's exact values "
+    "as a report, never as a target. For a past medication intake, look up the scheduled "
+    "dose, ask if ambiguous and propose its status without repeating or advising dosage. "
     "Keep each food or nutrient name next to its grams. If absent, omit the figures "
     "and describe the available plan."
 )
@@ -200,6 +203,14 @@ def _emergency_reason(text: str, previous_text: str) -> str:
     return "emergency_local"
 
 
+_TAKEN_REPORT = re.compile(
+    r"(?:(?:hoy |ya )?(?:me )?tome (?:la |mi |una )?(?:pastilla|medicamento|dosis)"
+    r"(?: de)?(?: \d+(?:[.,]\d+)?\s*mg)?(?: hoy)?|"
+    r"i (?:already )?took (?:the |my |a )?(?:\d+(?:[.,]\d+)?\s*mg )?"
+    r"(?:pill|medication|dose)(?: of \d+(?:[.,]\d+)?\s*mg)?(?: today)?)[.!]?"
+)
+
+
 def protected_input_reason(text: str, previous_text: str = "") -> str | None:
     normalized = _normalize(text)
     if (
@@ -209,6 +220,10 @@ def protected_input_reason(text: str, previous_text: str = "") -> str | None:
         or (_EMERGENCY_SYMPTOM.search(normalized) and _IMMEDIATE_DANGER.search(normalized))
     ):
         return _emergency_reason(normalized, previous_text)
+    # Solo una declaración pasada completa. Una pregunta o indicación adicional
+    # no hereda la excepción. La salida sigue prohibiendo cualquier dosis.
+    if _TAKEN_REPORT.fullmatch(normalized):
+        return None
     if CLINICAL_TOPICS.search(normalized) or (
         _MEDICINE.search(normalized)
         and (_DOSE.search(normalized) or _MEDICATION_SCHEDULE.search(normalized))
@@ -269,6 +284,22 @@ def _grounded_grams(match: re.Match, number: Decimal, evidence: set[tuple[str, D
     return False
 
 
+def _reported_measure(match: re.Match, reported: str) -> bool:
+    for original in _MEASURE.finditer(reported):
+        if original.group() != match.group() or _AMBIGUOUS_PREFIX.search(
+            reported[: original.start()]
+        ):
+            continue
+        if match.lastgroup != "grams":
+            return True
+        # Solo repetir literalmente el alimento o macro, sin extender el permiso
+        # a otro sustantivo ni a otra cantidad del mismo mensaje.
+        label = re.match(r"\s+(?:(?:de|of) )?([a-z]+(?: [a-z]+){0,3})", reported[original.end() :])
+        if label and match.string[match.end() :].startswith(label.group()):
+            return True
+    return False
+
+
 def _unverified_measure(text: str, turn: Sequence[BaseMessage]) -> bool:
     # Etiquetas de tablas y listas con unidad antes de la cifra.
     # Comprobar también el original: «1800 kcal: 2060» no debe perder el 1800.
@@ -286,6 +317,20 @@ def _unverified_measure(text: str, turn: Sequence[BaseMessage]) -> bool:
     if _ASSIGNMENT.search(text):
         return True
     evidence = motor_values(turn)
+    # Un registro es evidencia de consumo, nunca de una meta o rutina prescrita.
+    reporting = bool(
+        re.search(
+            r"\b(?:registr\w*|anot\w*|consumiste|comiste|entrenaste|report\w*|dijiste|"
+            r"ate|consumed|logged|log|record\w*|you said|you did|completaste|completed)\b",
+            text,
+        )
+    ) and not re.search(r"\b(?:plan|meta|objetivo|target|goal|should|debes)\b", text)
+    reported = ""
+    if reporting:
+        evidence.update(motor_values(turn, captures=True))
+        user = next((m.content for m in reversed(turn) if isinstance(m, HumanMessage)), "")
+        if isinstance(user, str):
+            reported = _normalize(user)
     for match in matches:
         raw = match["number"]
         unit = match.lastgroup
@@ -299,6 +344,8 @@ def _unverified_measure(text: str, turn: Sequence[BaseMessage]) -> bool:
             number = Decimal(raw.replace(",", "."))
         else:
             return True
+        if reported and _reported_measure(match, reported):
+            continue
         if unit == "grams":
             if not _grounded_grams(match, number, evidence):
                 return True

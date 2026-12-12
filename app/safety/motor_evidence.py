@@ -123,7 +123,41 @@ def _quantities(data: dict, scope: str):
                     yield "sets", strength.get("sets")
 
 
-def _reads(turn: Sequence[BaseMessage]):
+def _capture_values(message: ToolMessage):
+    if message.status != "success" or not isinstance(message.content, str):
+        return
+    try:
+        result = json.loads(message.content, parse_float=Decimal)
+    except (ValueError, RecursionError, ArithmeticError):
+        return
+    if not isinstance(result, dict):
+        return
+    rows = []
+    if (
+        message.name == "record_meal"
+        and result.get("status") == "proposed"
+        and result.get("saved") is False
+    ):
+        rows = [result]
+    elif message.name == "confirm_capture" and result.get("saved") is True:
+        rows = [
+            row
+            for row in _objects(result.get("results"))
+            if row.get("status") == "recorded" and row.get("receipt_id")
+        ]
+    for row in rows:
+        data = row.get("data")
+        if row.get("tool") != "record_meal" or not isinstance(data, dict):
+            continue
+        program = data.get("program")
+        meal = program.get("meal") if isinstance(program, dict) else None
+        if isinstance(meal, dict):
+            yield "kcal", meal.get("calories")
+            for macro in ("protein", "carbs", "fat", "fiber"):
+                yield macro, meal.get(macro + "G")
+
+
+def _reads(turn: Sequence[BaseMessage], *, captures=False):
     """Exige la llamada y su resultado en el mismo turno, también al reproducir voz."""
     reads = []
     calls = {}
@@ -150,6 +184,10 @@ def _reads(turn: Sequence[BaseMessage]):
                     "id": message.tool_call_id,
                 }:
                     name = message.name
+            if captures:
+                if name == message.name and name in {"record_meal", "confirm_capture"}:
+                    reads.append((name, message))
+                continue
             if name != message.name or name not in _SCOPES:
                 continue
             scope = _SCOPES[name]
@@ -162,10 +200,11 @@ def current_motor_read(turn: Sequence[BaseMessage]):
     return reads[0] if len(reads) == 1 else (None, {})
 
 
-def motor_values(turn: Sequence[BaseMessage]) -> set[tuple[str, Decimal]]:
+def motor_values(turn: Sequence[BaseMessage], *, captures=False) -> set[tuple[str, Decimal]]:
     values = set()
-    for scope, data in _reads(turn):
-        for unit, value in _quantities(data, scope):
+    for scope, data in _reads(turn, captures=captures):
+        quantities = _capture_values(data) if captures else _quantities(data, scope)
+        for unit, value in quantities:
             if type(value) not in (int, Decimal):
                 continue
             number = Decimal(value)

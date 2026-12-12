@@ -127,6 +127,7 @@ async def _propose(
                 {
                     "tool": name,
                     "token": token,
+                    **({"meal": payload["meal"]} if name == MEAL_TOOL else {}),
                     "channel": channel,
                     "turn_id": turn_id,
                     "expires_at": expires,
@@ -195,6 +196,7 @@ async def _confirm_one(user_id: str, proposal: dict[str, Any], unusual: bool) ->
             "tool": proposal["tool"],
             "status": "recorded",
             "receipt_id": response.get("receiptId"),
+            **({"data": {"program": {"meal": proposal["meal"]}}} if proposal.get("meal") else {}),
             "entity_type": response.get("entityType"),
         }
     return {"tool": proposal["tool"], "status": "failed", "code": str(response)}
