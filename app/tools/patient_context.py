@@ -16,7 +16,7 @@ NO_PATIENT_DATA = "No hay datos disponibles de tu perfil en este momento."
 async def get_patient_data() -> str:
     """Consulta medidas, plan nutricional y métricas recientes del paciente actual.
 
-    Usa esta herramienta cuando necesites datos reales del paciente para responder.
+    Para el día actual usa motor365 si está presente. No confundas una opción con una comida registrada.
     Si no hay datos disponibles, no inventes valores.
     """
     try:

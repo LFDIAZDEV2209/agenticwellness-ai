@@ -189,7 +189,7 @@ def _owner_id(user_id: str | None) -> str | None:
 
 
 def _read_result(data) -> RecordReadResult:
-    if isinstance(data, NutritionRecord) and data.plan is None:
+    if isinstance(data, NutritionRecord) and data.plan is None and data.motor365 is None:
         return RecordReadResult(
             status="ok" if data.history or data.recommendations else "empty",
             data=data,

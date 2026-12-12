@@ -459,10 +459,10 @@ def capability_scope(text: str, *, unambiguous: bool = False) -> str | None:
         r"my plan today|my plan for today)\b",
         "assessments": r"\b(test|tests|pruebas|evaluaciones|assessment|assessments)\b",
         "podcast": r"\b(podcast|podcasts)\b",
-        "exercise": r"\b(ejercicio|rutina|routine|workout|exercise|descanso|rest day|"
+        "exercise": r"\b(ejercicios?|rutinas?|routines?|workouts?|exercises?|descanso|rest day|"
         r"entreno|entrenamiento|training)\b",
-        "progress": r"\b(progreso|racha|xp|progress|streak|pasos|steps)\b",
-        "day": r"\b(para hoy|tengo hoy|my day|for today|tareas|tasks)\b",
+        "progress": r"\b(progreso|racha|xp|progress|streak|pasos|steps|recompensas?|rewards?)\b",
+        "day": r"\b(para hoy|tengo hoy|my day|for today|tareas|tasks|plan semanal|plan de la semana|weekly plan)\b",
     }
     scopes = [scope for scope, pattern in patterns.items() if re.search(pattern, text)]
     # «Mi almuerzo para hoy» pide una lectura, no además el resumen del día.
