@@ -99,6 +99,7 @@ TOOL_SPECS: Mapping[str, ToolSpec] = {
         ToolSpec("record_meal", max_calls_per_turn=1, deadline_seconds=18.0),
         ToolSpec("record_symptom", max_calls_per_turn=1, deadline_seconds=3.0),
         ToolSpec("snooze_dose", max_calls_per_turn=1, deadline_seconds=3.0),
+        ToolSpec("close_day", max_calls_per_turn=1, deadline_seconds=3.0),
         ToolSpec("complete_exercise", max_calls_per_turn=1, deadline_seconds=3.0),
         ToolSpec("complete_protocol_step", max_calls_per_turn=1, deadline_seconds=3.0),
         ToolSpec("record_water", max_calls_per_turn=1, deadline_seconds=3.0),

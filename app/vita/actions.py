@@ -7,6 +7,7 @@ from langchain_core.messages import ToolMessage
 from app.vita.capture import PENDING_ARTIFACT
 
 _LABELS = {
+    "close_day": ("Cerrar el día", "Close day"),
     "complete_exercise": ("Registrar ejercicio", "Log exercise"),
     "complete_protocol_step": ("Completar paso", "Complete step"),
     "snooze_dose": ("Posponer aviso", "Snooze reminder"),
@@ -18,6 +19,15 @@ _LABELS = {
     "record_checkin": ("Registrar ánimo", "Log mood"),
 }
 _FIELDS = {
+    "close_day": (
+        "localDate",
+        "day",
+        "adherence",
+        "sleepHours",
+        "energy",
+        "pain",
+        "completedExercise",
+    ),
     "complete_exercise": ("localDate", "day", "minutes"),
     "complete_protocol_step": ("step", "localDate"),
     "snooze_dose": ("scheduledAt", "snoozeMinutes"),
@@ -53,12 +63,20 @@ def proposal_actions(messages, language):
             ):
                 continue
             program = data.get("program") or {}
-            row = {**data, **(data.get("protocol") or {}), **program, **(program.get("meal") or {})}
+            row = {
+                **(data.get("closure") or {}),
+                **data,
+                **(data.get("protocol") or {}),
+                **program,
+                **(program.get("meal") or {}),
+            }
             fields = {
                 key: row[key]
                 for key in (*_FIELDS[message.name], "observedAt")
                 if isinstance(row.get(key), (str, int, float))
             }
+            if message.name == "close_day":
+                fields["symptoms"] = data["closure"]["symptoms"]
             if _FIELDS[message.name][0] not in fields:
                 continue
             actions.append(

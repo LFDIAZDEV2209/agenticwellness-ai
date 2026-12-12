@@ -33,6 +33,7 @@ from app.vita.routing import normalize
 MEASUREMENT_TOOL = "record_measurement"
 MEDICATION_TOOL = "record_medication_dose"
 MEAL_TOOL = "record_meal"
+CLOSE_DAY_TOOL = "close_day"
 EXERCISE_TOOL = "complete_exercise"
 STEP_TOOL = "complete_protocol_step"
 SYMPTOM_TOOL = "record_symptom"
@@ -46,6 +47,7 @@ CAPTURE_PROPOSE_TOOLS = (
     MEAL_TOOL,
     CHECKIN_TOOL,
     WATER_TOOL,
+    CLOSE_DAY_TOOL,
     EXERCISE_TOOL,
     STEP_TOOL,
     SYMPTOM_TOOL,
@@ -123,6 +125,17 @@ class SnoozeArguments(CaptureArguments):
     snooze_minutes: Literal[15, 30]
 
 
+class DayArguments(CaptureArguments):
+    adherence_percent: float = Field(ge=0, le=100)
+    sleep_hours: float = Field(ge=0, le=24)
+    energy: int = Field(strict=True, ge=1, le=5)
+    pain: int = Field(strict=True, ge=0, le=10)
+    completed_exercise: bool = Field(strict=True)
+    symptoms: list[Literal["mareo", "hambre", "fatiga", "insomnio", "nauseas"]] = Field(
+        max_length=5
+    )
+
+
 class ExerciseArguments(CaptureArguments):
     when: Literal["today", "yesterday"]
 
@@ -188,6 +201,17 @@ def backend_payload(tool: str, arguments: CaptureArguments) -> dict[str, Any]:
             "doseId": data["dose_id"],
             "scheduledAt": data["scheduled_at"],
             "snoozeMinutes": data["snooze_minutes"],
+        }
+    if tool == CLOSE_DAY_TOOL:
+        return {
+            "closure": {
+                "adherence": round(data["adherence_percent"] / 100, 4),
+                "sleepHours": data["sleep_hours"],
+                "energy": data["energy"],
+                "pain": data["pain"],
+                "completedExercise": data["completed_exercise"],
+                "symptoms": data["symptoms"],
+            }
         }
     if tool == EXERCISE_TOOL:
         return {"yesterday": data["when"] == "yesterday"}

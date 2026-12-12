@@ -389,6 +389,8 @@ def capture_query(text: str) -> bool:
     confirmación explícita del turno siguiente.
     """
     text = _positive_text(text)
+    if re.search(r"\b(?:cierra|cerrar|cierre|close)\b.{0,20}\b(?:dia|day)\b", text):
+        return True
     domain = (
         r"\b(peso|pese|weight|weigh|presion|tension|blood pressure|pulso|frecuencia cardiaca|"
         r"heart rate|saturacion|oxigeno|oxygen|temperatura|temperature|fiebre|fever|"

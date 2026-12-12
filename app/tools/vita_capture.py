@@ -22,6 +22,7 @@ from pydantic import ValidationError
 
 from app.vita.capture import (
     CHECKIN_TOOL,
+    CLOSE_DAY_TOOL,
     CONFIRM_TOOL,
     EXERCISE_TOOL,
     MEAL_TOOL,
@@ -33,6 +34,7 @@ from app.vita.capture import (
     WATER_TOOL,
     CaptureArguments,
     CheckinArguments,
+    DayArguments,
     ExerciseArguments,
     FoodPortion,
     MealArguments,
@@ -303,6 +305,72 @@ async def snooze_dose(
     )
 
 
+def matches_day_report(text: str, values: dict) -> bool:
+    from app.vita.routing import normalize
+
+    text = normalize(text)
+    if not re.search(r"\b(?:cierra|cierre|cerrar|close|check-in)\b", text):
+        return False
+    if re.search(r"\b(?:ayer|manana|yesterday|tomorrow|no cierres|don't|do not)\b", text):
+        return False
+    for label, key in (
+        ("adherencia|adherence", "adherence_percent"),
+        ("sueno|dormi|sleep|slept", "sleep_hours"),
+        ("energia|energy", "energy"),
+        ("dolor|pain", "pain"),
+    ):
+        matches = re.findall(rf"\b(?:{label})\s*[:=]?\s*(\d+(?:[.,]\d+)?)\b", text)
+        if len(matches) != 1 or float(matches[0].replace(",", ".")) != values[key]:
+            return False
+    exercise = re.findall(r"\b(?:ejercicio|exercise)\s*[:=]?\s*(si|yes|no)\b", text)
+    if len(exercise) != 1 or (exercise[0] != "no") != values["completed_exercise"]:
+        return False
+    stated = re.search(r"\b(?:sintomas|symptoms)\s*[:=]?\s*(.+)$", text)
+    if not stated:
+        return False
+    aliases = {
+        "dizziness": "mareo",
+        "hunger": "hambre",
+        "fatigue": "fatiga",
+        "insomnia": "insomnio",
+        "nausea": "nauseas",
+    }
+    reported = stated[1].strip(" .!")
+    actual = (
+        []
+        if reported in {"ninguno", "none", "no"}
+        else [aliases.get(name, name) for name in re.split(r"\s*(?:,|\by\b|\band\b)\s*", reported)]
+    )
+    return sorted(actual) == sorted(values["symptoms"])
+
+
+@tool(CLOSE_DAY_TOOL, response_format="content_and_artifact")
+async def close_day(
+    adherence_percent: float,
+    sleep_hours: float,
+    energy: int,
+    pain: int,
+    completed_exercise: bool,
+    symptoms: list[Literal["mareo", "hambre", "fatiga", "insomnio", "nauseas"]],
+    state: Annotated[dict, InjectedState],
+) -> ToolResult:
+    """Propón el cierre de hoy. Solicita en un solo mensaje adherencia %, horas de sueño,
+    energía 1-5, dolor 0-10, ejercicio sí/no y síntomas o ninguno. Nunca infieras datos.
+    """
+    text = confirmation_text(state, get_config().get("configurable", {}))
+    values = {
+        "adherence_percent": adherence_percent,
+        "sleep_hours": sleep_hours,
+        "energy": energy,
+        "pain": pain,
+        "completed_exercise": completed_exercise,
+        "symptoms": symptoms,
+    }
+    if not matches_day_report(text, values):
+        return _failure("ask_for_complete_day_report")
+    return await _propose(CLOSE_DAY_TOOL, DayArguments, values)
+
+
 complete_exercise = _propose_tool(
     EXERCISE_TOOL,
     ExerciseArguments,
@@ -425,6 +493,7 @@ VITA_CAPTURE_TOOLS: tuple[BaseTool, ...] = (
     record_meal,
     snooze_dose,
     record_symptom,
+    close_day,
     complete_exercise,
     complete_protocol_step,
     record_water,

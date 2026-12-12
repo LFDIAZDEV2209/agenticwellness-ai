@@ -738,3 +738,43 @@ async def test_food_estimate_cannot_invent_grams(backend):
     state = await graph.ainvoke({"input": "Registra mi desayuno de pan"}, config=config("text"))
     assert not requests
     assert "ask_for_food_and_grams" in str(tool_results(state, "record_meal"))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Cierra mi día. Adherencia 90%, sueño 7, energía 4, dolor 0,"
+        " ejercicio sí, síntomas ninguno",
+        "Close my day. Adherence 90%, sleep 7, energy 4, pain 0, exercise yes, symptoms none",
+    ],
+)
+async def test_close_day_requires_explicit_report_and_confirmation(backend, text):
+    from app.api.routes.chat import _public_actions
+    from app.tools.vita_capture import matches_day_report
+
+    requests, server = backend
+    arguments = dict(
+        adherence_percent=90, sleep_hours=7, energy=4, pain=0, completed_exercise=True, symptoms=[]
+    )
+    assert capture_query(text)
+    assert matches_day_report(text, arguments)
+    assert not matches_day_report(text, dict(arguments, pain=1))
+    assert not matches_day_report(text, dict(arguments, symptoms=["mareo"]))
+    assert not matches_day_report(text.split(",")[0], arguments)
+    closure = dict(
+        adherence=0.9, sleepHours=7, energy=4, pain=0, completedExercise=True, symptoms=[]
+    )
+
+    async def propose(request):
+        data = json.loads(request.content)
+        assert data["closure"] == closure
+        data["protocol"] = dict(day=41, step="close", localDate="2026-12-12")
+        return httpx.Response(200, json={"token": TOKEN, "expiresAt": _expires(), "data": data})
+
+    server["propose"] = propose
+    graph, _ = capture_graph(call("close_day", arguments, "p"), AIMessage(content="¿Confirmas?"))
+    state = await graph.ainvoke({"input": text}, config=config("text", vita_safety=True))
+    assert len(requests) == 1 and bodies(requests, "propose")
+    (action,) = _public_actions(state, "es")
+    assert action["kind"] == "close_day"
+    assert closure.items() <= action["campos"].items()

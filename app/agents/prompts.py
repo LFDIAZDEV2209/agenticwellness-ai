@@ -299,7 +299,7 @@ when using documentation. Never replace missing evidence with invented facts.
 
 
 VITA_CAPTURE_POLICY = """VITA CAPTURE (two-step, mandatory):
-Recording tools (record_*, complete_*, snooze_dose) only PROPOSE.
+Recording tools (record_*, complete_*, close_day, snooze_dose) only PROPOSE.
 Nothing is saved until confirm_capture returns saved=true.
 Use the exact values the patient stated; never convert units or guess
 missing values: ask once. After a proposal, summarize it and ask for an explicit yes/no.
