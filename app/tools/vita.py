@@ -190,7 +190,8 @@ get_my_next_step = make_context_tool(
 get_my_nutrition = make_context_tool(
     "get_my_nutrition",
     "nutrition",
-    "Read today’s menu, portions, macros and available alternatives / menú de hoy y opciones. Never claim a swap.",
+    "Read today's menu, portions, macros and available alternatives / "
+    "menú de hoy y opciones. Never claim a swap.",
 )
 get_my_assessments = make_context_tool(
     "get_my_assessments",
@@ -205,7 +206,8 @@ get_my_podcast = make_context_tool(
 get_my_exercise = make_context_tool(
     "get_my_exercise",
     "exercise",
-    "Read my session, technique, reasons and week / rutina, técnica y semana. Missing content does not imply rest.",
+    "Read my session, technique, reasons and week / "
+    "rutina, técnica y semana. Missing content does not imply rest.",
 )
 get_my_progress = make_context_tool(
     "get_my_progress",
@@ -270,7 +272,8 @@ get_my_medications = _make_record_tool(
 
 get_my_nutrition_plan = _make_record_tool(
     "nutrition",
-    "Lee mi menú Motor 365 de hoy o un ciclo histórico publicado, recomendaciones visibles e historial "
+    "Lee mi menú Motor 365 de hoy o un ciclo histórico publicado, "
+    "recomendaciones visibles e historial "
     "de comidas registradas. Usa date local YYYY-MM-DD solo cuando se solicita otra fecha.",
     name="get_my_nutrition_plan",
     schema=NutritionArguments,
