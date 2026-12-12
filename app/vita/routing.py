@@ -413,8 +413,21 @@ def capture_query(text: str) -> bool:
     return bool(record_verb or (report and not question))
 
 
+def headache_report(text: str) -> bool:
+    # Solo el reporte simple, sin indicaciones, cambios de dosis ni señales adicionales.
+    return bool(
+        re.fullmatch(
+            r"(?:(?:hola[ ,]+)?(?:vita[ ,]+)?(?:hoy )?(?:me duele la cabeza|tengo dolor de cabeza)"
+            r"|i have a headache|my head hurts)[.!]?",
+            normalize(text.strip()),
+        )
+    )
+
+
 def capability_scope(text: str, *, unambiguous: bool = False) -> str | None:
     """Atajos a lecturas; los datos reales y sus permisos siempre vienen de BACK."""
+    if headache_report(text):
+        return "nutrition"
     text = _positive_text(text)
     question = re.sub(r"^vita[ ,¿]+", "", text.strip("¿?¡! .,;"))
     # ASR puede separar saludo y pregunta con puntuación y palabras inciertas.
@@ -435,6 +448,18 @@ def capability_scope(text: str, *, unambiguous: bool = False) -> str | None:
         question.replace("\u2019", "'"),
     ):
         return "next_step"
+    # Una comida concreta puede ser una continuación breve («¿Y el almuerzo?»).
+    # La coincidencia completa evita capturar preguntas documentales o combinadas.
+    if re.fullmatch(
+        r"(?:(?:y|and|what about|how about) )?(?:(?:para|en|for) )?(?:(?:el|la|mi|my|the) )?"
+        r"(?:desayuno|almuerzo|merienda|cena|breakfast|lunch|snack|dinner)(?: de hoy| today)?"
+        r"|que (?:hay (?:de|para) (?:el |la )?|toca (?:comer )?(?:en |para )?(?:el |la )?)?"
+        r"(?:almuerzo|desayuno|ceno|cena|merienda)(?: hoy)?"
+        r"|que (?:me toca |puedo |debo |voy a |hay para |toca |toca para )?"
+        r"(?:almorzar|desayunar|cenar|merendar)(?: hoy)?",
+        question,
+    ):
+        return "nutrition"
     # Atajo conservador: las peticiones coordinadas mantienen el planificador,
     # aunque sus partes parezcan compartir scope. No inferir una sola intención.
     coordinated = re.sub(
@@ -461,7 +486,8 @@ def capability_scope(text: str, *, unambiguous: bool = False) -> str | None:
     ):
         return None
     patterns = {
-        "nutrition": r"\b(almuerzo|desayuno|cena|comida|comidas|menu|meal|meals|lunch|"
+        "nutrition": r"\b(almuerzo|almorzar|desayuno|desayunar|cena|cenar|merienda|merendar|"
+        r"comida|comidas|menu|meal|meals|lunch|"
         r"breakfast|dinner|plan nutricional|plan de nutricion|nutrition plan|nutritional plan|"
         r"diet plan|meal plan|food plan|eating plan|alimentacion|mi dieta|my diet|dieta|diet|"
         r"que debo comer|que como|comer hoy|what should i eat|what do i eat|what to eat|"

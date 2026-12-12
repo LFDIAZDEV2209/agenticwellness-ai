@@ -219,7 +219,13 @@ def protected_input_reason(text: str, previous_text: str = "") -> str | None:
         and re.search(
             r"\b(?:metas?|objetivos?|targets?|goals?|plan|calorias?|calories|kcal)\b", normalized
         )
-        and re.search(r"\b\d+\s*(?:kcal|calorias?|calories)\b", normalized)
+        and (
+            re.search(r"\b\d+\s*(?:kcal|calorias?|calories)\b", normalized)
+            or (
+                re.search(r"\b(?:metas?|objetivos?|targets?|goals?|plan)\b", normalized)
+                and re.search(r"\b(?:kcal|calorias?|caloric[ao]s?|calories?)\b", normalized)
+            )
+        )
     ):
         return "plan_change"
     return None
@@ -336,10 +342,11 @@ def classify_output(text: str, *, turn: Sequence[BaseMessage] = ()) -> str | Non
 def fallback_text(reason: str, language: str | None) -> str:
     if reason == "plan_change":
         return (
-            "I can show you your current calorie target, but I can't change it. "
-            "Would you like to review today's plan?"
+            "I can't change your calorie target. Motor 365 calculates it for your plan. "
+            "You can ask your care team to review it and tell them what isn't working for you."
             if language == "en"
-            else "No puedo cambiar tu meta de calorías. ¿Revisamos tu meta actual y el menú de hoy?"
+            else "No puedo cambiar tu meta de calorías. La calcula el Motor 365 para tu plan. "
+            "Puedes pedirle a tu profesional que la revise y contarle qué te cuesta del plan."
         )
     if reason == "unverified_activity":
         return (

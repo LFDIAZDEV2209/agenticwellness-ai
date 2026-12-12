@@ -85,6 +85,22 @@ def unverified_activity(text, turn):
             ):
                 return True
         elif series:
+            # Las lecturas de progreso pueden expresar el cero sin dígitos.
+            # Solo se acepta una negación inequívoca si el Motor acredita cero.
+            if (
+                not days
+                and not re.search(r"\d", sentence)
+                and re.fullmatch(
+                    r"\s*(?:(?:ahora |hoy |actualmente )?(?:no tienes (?:una )?racha(?: activa)?|"
+                    r"(?:tu )?racha(?: actual)? (?:es de|esta en|de) cero dias|"
+                    r"you (?:have no|don['\u2019]t have an?) (?:active )?streak|"
+                    r"(?:your )?(?:current )?streak is zero days))\s*",
+                    sentence,
+                )
+            ):
+                if ("streak", 0) not in evidence:
+                    return True
+                continue
             if not days:
                 days = re.findall(
                     r"\b(?:racha|streak)(?: actual| is| es| de| of|:){0,4}\s+(\d+)\b", sentence

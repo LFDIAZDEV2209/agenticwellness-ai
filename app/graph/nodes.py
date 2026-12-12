@@ -45,7 +45,7 @@ from app.memory.adaptive import AdaptiveMemoryService
 from app.memory.service import UserMemoryService
 from app.safety.guardrails import check_input_guardrails
 from app.safety.motor_evidence import current_motor_read
-from app.safety.motor_reply import MOTOR_POLICY, RETRY_POLICY, motor_context
+from app.safety.motor_reply import MOTOR_POLICY, RETRY_POLICY, headache_reply, motor_context
 from app.safety.vita_delivery import (
     GENERATION_POLICY,
     SAFETY_EVENT,
@@ -68,7 +68,12 @@ from app.vita.context_builder import (
     build_context,
     estimate_tokens,
 )
-from app.vita.routing import LEGACY_APPLICATION_NAME, application_name_reply, service_query
+from app.vita.routing import (
+    LEGACY_APPLICATION_NAME,
+    application_name_reply,
+    headache_report,
+    service_query,
+)
 from app.voice.answers import direct_answer, next_step_reply
 from app.voice.delivery import format_voice_answer, voice_turn_has_results
 
@@ -613,6 +618,8 @@ def make_agent_node(
             prompt = _with_attachment_data(context, attachment_block)
         utterance = state.get("input", "")
         product_reply = application_name_reply(utterance, language) if voice else None
+        if protected and headache_report(configurable.get("voice_user_text") or utterance):
+            product_reply = headache_reply(data if scope == "nutrition" else {}, language)
         if voice and product_reply is None:
             product_reply = next_step_reply(utterance, turn, language)
 
