@@ -270,7 +270,15 @@ class NutritionIntake(RecordDto):
     source: str
 
 
+class MotorMenu(RecordDto):
+    day: int = Field(ge=1, le=365)
+    today_local_date: date
+    nutrition: dict[str, JsonNumber]
+    meals: list[dict[str, Any]] | None
+
+
 class NutritionRecord(RecordDto):
+    motor365: MotorMenu | None = Field(default=None, exclude_if=lambda value: value is None)
     date: date
     plan: NutritionPlan | None
     recommendations: list[NutritionRecommendation] = Field(max_length=12)

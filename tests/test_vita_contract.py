@@ -268,3 +268,49 @@ async def test_response_size_is_bounded(backend):
     install, _ = backend
     install(envelope(data={"oversized": "x" * 65000}))
     assert (await read_context("day", "a")).status == "unavailable"
+
+
+@pytest.mark.parametrize(
+    "scope,field",
+    [
+        ("day", "week"),
+        ("nutrition", "meals"),
+        ("exercise", "exercise"),
+        ("progress", "rewards"),
+    ],
+)
+def test_motor_context_preserves_projection(backend, monkeypatch, scope, field):
+    from app.tools import vita
+
+    install, requests = backend
+    data = {"day": 40, field: [{"grams": 75, "code": "test"}]}
+    install(envelope(data=data, actions=[]))
+    monkeypatch.setattr(vita, "get_config", lambda: {"configurable": {"user_id": "u1"}})
+    import json
+
+    result = asyncio.run(getattr(vita, f"get_my_{scope}").ainvoke({}))
+    assert json.loads(result)["data"] == data
+    assert requests[0].url.params["scope"] == scope
+
+
+def test_current_motor_menu_does_not_require_legacy_prescription():
+    from app.vita.client import _read_result
+    from app.vita.contracts import NutritionRecord
+
+    record = NutritionRecord.model_validate(
+        {
+            "date": "2026-12-12",
+            "plan": None,
+            "history": [],
+            "recommendations": [],
+            "motor365": {
+                "day": 40,
+                "todayLocalDate": "2026-12-12",
+                "nutrition": {"kcal": 2000},
+                "meals": [{"options": [{"grams": 75}]}],
+            },
+        }
+    )
+    result = _read_result(record)
+    assert result.status == "ok" and result.message is None
+    assert "grams" in result.to_tool_json()

@@ -179,7 +179,7 @@ def make_context_tool(name: str, scope: Scope, description: str) -> StructuredTo
 get_my_day = make_context_tool(
     "get_my_day",
     "day",
-    "Read my effective program and tasks for today / programa y tareas de hoy.",
+    "Read my day and current week / día, fase, menú y semana de ejercicio de Motor 365.",
 )
 get_my_next_step = make_context_tool(
     "get_my_next_step",
@@ -190,7 +190,8 @@ get_my_next_step = make_context_tool(
 get_my_nutrition = make_context_tool(
     "get_my_nutrition",
     "nutrition",
-    "Read today's current published nutrition plan and meals / plan nutricional y menú; no drafts.",
+    "Read today's menu, portions, macros and available alternatives / "
+    "menú de hoy y opciones. Never claim a swap.",
 )
 get_my_assessments = make_context_tool(
     "get_my_assessments",
@@ -205,12 +206,13 @@ get_my_podcast = make_context_tool(
 get_my_exercise = make_context_tool(
     "get_my_exercise",
     "exercise",
-    "Read my effective exercise or rest day / rutina o descanso de hoy; no changes.",
+    "Read my session, technique, reasons and week / "
+    "rutina, técnica y semana. Missing content does not imply rest.",
 )
 get_my_progress = make_context_tool(
     "get_my_progress",
     "progress",
-    "Read my recorded progress with period/sources / mi progreso; no clinical judgments.",
+    "Read my recorded progress, streak, check-ins and rewards / progreso, racha y recompensas.",
 )
 
 
@@ -270,7 +272,8 @@ get_my_medications = _make_record_tool(
 
 get_my_nutrition_plan = _make_record_tool(
     "nutrition",
-    "Lee mi ciclo nutricional publicado de hasta 30 días, recomendaciones visibles e historial "
+    "Lee mi menú Motor 365 de hoy o un ciclo histórico publicado, "
+    "recomendaciones visibles e historial "
     "de comidas registradas. Usa date local YYYY-MM-DD solo cuando se solicita otra fecha.",
     name="get_my_nutrition_plan",
     schema=NutritionArguments,
