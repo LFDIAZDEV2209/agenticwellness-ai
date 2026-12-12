@@ -44,6 +44,7 @@ from app.llm.tool_references import invoke_with_tool_references
 from app.memory.adaptive import AdaptiveMemoryService
 from app.memory.service import UserMemoryService
 from app.safety.guardrails import check_input_guardrails
+from app.safety.motor_reply import motor_reply
 from app.safety.vita_delivery import (
     GENERATION_POLICY,
     SAFETY_EVENT,
@@ -333,7 +334,19 @@ async def _run_call_with_policy(
                         ],
                     }
                 )
-            return output["messages"][0], False
+            message = output["messages"][0]
+            if (
+                state["messages"][-1].additional_kwargs.get("vita_prepared") is True
+                and message.name == call["name"]
+                and message.tool_call_id == call["id"]
+                and message.status == "success"
+            ):
+                message.additional_kwargs["vita_prepared_read"] = {
+                    "turn": state["messages"][state.get("turn_start_index", 0)].id,
+                    "name": call["name"],
+                    "id": call["id"],
+                }
+            return message, False
         except TimeoutError:
             if attempt + 1 < attempts:
                 await _emit_policy(call["name"], "retry", "tool_timeout")
@@ -584,6 +597,10 @@ def make_agent_node(
             prompt = _with_attachment_data(context, attachment_block)
         utterance = state.get("input", "")
         product_reply = application_name_reply(utterance, language) if voice else None
+        if protected and product_reply is None:
+            product_reply = motor_reply(
+                utterance, state["messages"][state.get("turn_start_index", 0) :], language
+            )
         provider_failed = False
         try:
             if product_reply is not None:

@@ -2,12 +2,14 @@
 
 import json
 from collections.abc import Sequence
+from datetime import date, timedelta
 from decimal import Decimal
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
 _SCOPES = {
     "get_patient_data": "summary",
+    "get_my_progress": "progress",
     "get_my_day": "day",
     "get_my_nutrition": "nutrition",
     "get_my_exercise": "exercise",
@@ -38,11 +40,18 @@ def _motor_data(message: ToolMessage, scope: str) -> dict:
     data = result.get("data")
     if not isinstance(data, dict):
         return {}
+    if scope == "progress" and any(
+        source.get("capability") == "progress"
+        and source.get("caseUse") == "Motor365 + device metrics"
+        for source in _objects(result.get("sources"))
+    ):
+        motor = data.get("motor365")
+        return motor if isinstance(motor, dict) else {}
     if scope == "nutrition_plan":
         # En la lectura ampliada conviven el plan anterior y el Motor.
         motor = data.get("motor365")
         return motor if isinstance(motor, dict) else {}
-    if any(
+    if scope != "progress" and any(
         source.get("capability") == scope and source.get("caseUse") == "Motor365"
         for source in _objects(result.get("sources"))
     ):
@@ -63,8 +72,30 @@ def _portions(items):
                 yield f"food:{label}", item.get("grams")
 
 
+def _activity(data):
+    if type(data.get("streak")) is int:
+        yield "streak", data["streak"]
+    try:
+        today = date.fromisoformat(data.get("todayLocalDate"))
+    except (TypeError, ValueError):
+        return
+    completed = {}
+    for log in _objects(data.get("checkIns")):
+        day = log.get("date")
+        if isinstance(day, str):
+            completed[day] = day not in completed and log.get("completedExercise") is True
+    if today.toordinal() > 1 and completed.get((today - timedelta(days=1)).isoformat()):
+        yield "exercise_yesterday", 1
+    for offset in range(min(len(completed), today.toordinal())):
+        if not completed.get((today - timedelta(days=offset)).isoformat()):
+            break
+        yield "exercise_run", offset + 1
+
+
 def _quantities(data: dict, scope: str):
-    if scope in {"nutrition", "nutrition_plan", "day", "summary"}:
+    if scope in {"progress", "day", "summary"}:
+        yield from _activity(data)
+    if scope in {"nutrition", "nutrition_plan", "day", "summary", "progress"}:
         targets = data.get("nutrition")
         if isinstance(targets, dict):
             yield "kcal", targets.get("kcal")
@@ -79,7 +110,7 @@ def _quantities(data: dict, scope: str):
                 if isinstance(totals, dict):
                     for key in ("kcal", "protein", "carbs", "fat"):
                         yield key, totals.get(key)
-    if scope in {"exercise", "day", "summary"}:
+    if scope in {"exercise", "day", "summary", "progress"}:
         for day in _objects(data.get("week")):
             yield "minutes", day.get("minutes")
         exercise = data.get("exercise")
@@ -92,30 +123,52 @@ def _quantities(data: dict, scope: str):
                     yield "sets", strength.get("sets")
 
 
-def motor_values(turn: Sequence[BaseMessage]) -> set[tuple[str, Decimal]]:
+def _reads(turn: Sequence[BaseMessage]):
     """Exige la llamada y su resultado en el mismo turno, también al reproducir voz."""
-    values = set()
+    reads = []
     calls = {}
     # En replay no se usa el índice del último turno del hilo: puede ser posterior.
     start = next(
         (i for i in range(len(turn) - 1, -1, -1) if isinstance(turn[i], HumanMessage)), None
     )
     if start is None:
-        return values
+        return reads
     for message in turn[start + 1 :]:
         if isinstance(message, AIMessage):
             if not message.tool_calls:
-                return set()
+                return []
             calls = {call["id"]: call["name"] for call in message.tool_calls if call["id"]}
         elif isinstance(message, ToolMessage):
             name = calls.pop(message.tool_call_id, None)
+            # Si el adaptador omite la llamada preparada, se conserva la pareja
+            # marcada por el nodo local de ejecución, nunca desde el JSON del LLM.
+            if name is None and not calls and not reads and message.tool_call_id:
+                prepared = message.additional_kwargs.get("vita_prepared_read")
+                if turn[start].id and prepared == {
+                    "turn": turn[start].id,
+                    "name": message.name,
+                    "id": message.tool_call_id,
+                }:
+                    name = message.name
             if name != message.name or name not in _SCOPES:
                 continue
             scope = _SCOPES[name]
-            for unit, value in _quantities(_motor_data(message, scope), scope):
-                if type(value) not in (int, Decimal):
-                    continue
-                number = Decimal(value)
-                if number.is_finite() and number > 0:
-                    values.add((unit, number))
+            reads.append((scope, _motor_data(message, scope)))
+    return reads
+
+
+def current_motor_read(turn: Sequence[BaseMessage]):
+    reads = _reads(turn)
+    return reads[0] if len(reads) == 1 else (None, {})
+
+
+def motor_values(turn: Sequence[BaseMessage]) -> set[tuple[str, Decimal]]:
+    values = set()
+    for scope, data in _reads(turn):
+        for unit, value in _quantities(data, scope):
+            if type(value) not in (int, Decimal):
+                continue
+            number = Decimal(value)
+            if number.is_finite() and (number > 0 or (unit == "streak" and number == 0)):
+                values.add((unit, number))
     return values

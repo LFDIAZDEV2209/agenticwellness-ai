@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from langchain_core.messages import AIMessage, BaseMessage
 
+from app.safety.activity import unverified_activity
 from app.safety.motor_evidence import motor_values
 
 SAFETY_KEY = "vita_delivery_safety"
@@ -19,6 +20,8 @@ FALLBACK_REASONS = frozenset(
         "clinical_output",
         "emergency_local",
         "emergency_us",
+        "unverified_activity",
+        "plan_change",
         "engine_decision",
         "empty_answer",
         "provider_failure",
@@ -172,7 +175,9 @@ GENERATION_POLICY = (
     "Never assign calories, prescribe exercises or decide a change to the engine plan. "
     "Report existing kcal, macro grams, food portions, exercise minutes and set counts "
     "only as exact figures from Motor365 tool results in this turn. Never calculate, "
-    "round or change those values. "
+    "round or change those values. Report the general streak only from Motor365 streak "
+    "as a number of days. Only checkIns with completedExercise true prove exercise "
+    "on those local dates. Never infer it from a plan, streak, rewards or history. "
     "Keep each food or nutrient name next to its grams. If absent, omit the figures "
     "and describe the available plan."
 )
@@ -209,6 +214,14 @@ def protected_input_reason(text: str, previous_text: str = "") -> str | None:
         and (_DOSE.search(normalized) or _MEDICATION_SCHEDULE.search(normalized))
     ):
         return "clinical_topic"
+    if (
+        _ASSIGNMENT.search(normalized)
+        and re.search(
+            r"\b(?:metas?|objetivos?|targets?|goals?|plan|calorias?|calories|kcal)\b", normalized
+        )
+        and re.search(r"\b\d+\s*(?:kcal|calorias?|calories)\b", normalized)
+    ):
+        return "plan_change"
     return None
 
 
@@ -315,10 +328,25 @@ def classify_output(text: str, *, turn: Sequence[BaseMessage] = ()) -> str | Non
         or _PLAN_CHANGE.search(normalized)
     ):
         return "engine_decision"
+    if unverified_activity(normalized, turn):
+        return "unverified_activity"
     return None
 
 
 def fallback_text(reason: str, language: str | None) -> str:
+    if reason == "plan_change":
+        return (
+            "I can show you your current calorie target, but I can't change it. "
+            "Would you like to review today's plan?"
+            if language == "en"
+            else "No puedo cambiar tu meta de calorías. ¿Revisamos tu meta actual y el menú de hoy?"
+        )
+    if reason == "unverified_activity":
+        return (
+            "I couldn't verify that activity in your plan."
+            if language == "en"
+            else "No pude verificar esa actividad en tu plan."
+        )
     if reason == "emergency_us":
         return (
             "Call 911 now. Contact emergency services."

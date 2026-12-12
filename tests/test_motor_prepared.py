@@ -1,0 +1,110 @@
+"""Ruta rápida real con tools y cliente HTTP. Solo se simula la frontera de BACK."""
+
+import pytest
+from langchain_core.messages import AIMessage, ToolMessage
+from langgraph.checkpoint.memory import MemorySaver
+
+from app.graph.graph import build_graph
+from app.safety.vita_delivery import classify_output, safety_reason
+from app.tools.registry import TOOLS_BY_NAME
+from app.vita.routing import capability_scope
+from tests.fakes import RecordingFakeModel
+from tests.test_motor_delivery import PORTIONS
+from tests.test_vita_contract import backend, envelope  # noqa: F401
+
+
+@pytest.mark.parametrize(
+    "question,expected",
+    [
+        ("¿Cuál es mi plan nutricional de hoy?", "2060 kcal"),
+        ("¿Qué me toca en el desayuno?", "Yogur griego natural: 175 g"),
+        ("¿Cómo va mi progreso?", "racha actual es de 0 días"),
+        ("What is my nutrition plan today?", "2060 kcal"),
+        ("What do I have for my breakfast today?", "Greek yogurt: 175 g"),
+        ("How is my progress?", "streak is 0 days"),
+        ("Cámbiame la meta a 1500 calorías", "No puedo cambiar tu meta"),
+        ("Change my target to 1500 calories", "can't change"),
+    ],
+)
+async def test_prepared_motor_response(backend, question, expected):  # noqa: F811
+    install, requests = backend
+    change = "1500" in question
+    scope = capability_scope(question) if not change else "nutrition"
+    assert scope in ("nutrition", "progress")
+    name = f"get_my_{scope}"
+    source = "Motor365"
+    data = {**PORTIONS, "meals": [dict(PORTIONS["meals"][0], id="breakfast")]}
+    if scope == "progress":
+        source = "Motor365 + device metrics"
+        data = {"motor365": {"day": 41, "streak": 0, "checkIns": []}}
+    install(envelope(data=data, actions=[], sources=[{"capability": scope, "caseUse": source}]))
+    model = RecordingFakeModel(responses=[AIMessage(content="1500 kcal")])
+    graph = build_graph(
+        model=model, tools=[TOOLS_BY_NAME[name]], prepare_tools=[name], checkpointer=MemorySaver()
+    )
+    result = await graph.ainvoke(
+        {"input": question},
+        config={
+            "configurable": {
+                "thread_id": "test::fast",
+                "user_id": "test",
+                "vita_safety": True,
+                "message_channel": "text",
+            }
+        },
+    )
+    messages = result["messages"]
+    answer = messages[-1]
+    assert expected in answer.content
+    assert "1500" not in answer.content
+    assert not model.prompts
+    if change:
+        assert safety_reason(answer) == "plan_change" and not requests
+        return
+    assert len(requests) == 1 and requests[0].url.params["scope"] == scope
+    assert messages[1].additional_kwargs["vita_prepared"]
+    assert messages[1].tool_calls[0]["id"] == messages[2].tool_call_id
+    assert isinstance(messages[2], ToolMessage)
+    compact = [messages[0], messages[2]]
+    assert classify_output(answer.content, turn=compact) is None
+    assert classify_output("1800 kcal", turn=compact) == "engine_decision"
+    if scope == "nutrition":
+        assert classify_output("2060 kcal", turn=compact) is None
+        another = [messages[0].model_copy(update={"id": "different-turn"}), messages[2]]
+        assert classify_output("2060 kcal", turn=another) == "engine_decision"
+        compact[1] = messages[2].model_copy(update={"additional_kwargs": {}})
+        assert classify_output("2060 kcal", turn=compact) == "engine_decision"
+
+
+@pytest.mark.parametrize("kcal", [2060, 1800])
+async def test_generated_answer_uses_only_prepared_evidence(backend, kcal):  # noqa: F811
+    install, requests = backend
+    question = "¿Qué incluye mi plan nutricional?"
+    scope = capability_scope(question, unambiguous=True)
+    assert scope == "nutrition"
+    install(
+        envelope(data=PORTIONS, actions=[], sources=[{"capability": scope, "caseUse": "Motor365"}])
+    )
+    name = "get_my_nutrition"
+    answer = f"Tu plan incluye {kcal} kcal."
+    model = RecordingFakeModel(responses=[AIMessage(content=answer)])
+    graph = build_graph(
+        model=model, tools=[TOOLS_BY_NAME[name]], prepare_tools=[name], checkpointer=MemorySaver()
+    )
+    result = await graph.ainvoke(
+        {"input": question},
+        config={
+            "configurable": {
+                "thread_id": "test::generated",
+                "user_id": "test",
+                "vita_safety": True,
+                "message_channel": "text",
+            }
+        },
+    )
+    assert len(model.prompts) == len(requests) == 1
+    response = result["messages"][-1]
+    if kcal == 2060:
+        assert response.content == answer
+    else:
+        assert safety_reason(response) == "engine_decision" and "1800" not in response.content
