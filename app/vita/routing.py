@@ -394,19 +394,20 @@ def capture_query(text: str) -> bool:
         r"heart rate|saturacion|oxigeno|oxygen|temperatura|temperature|fiebre|fever|"
         r"medicamentos?|medicinas?|pastillas?|dosis|toma|pill|pills|meds|medications?|doses?|"
         r"desayuno|almuerzo|merienda|cena|comida|breakfast|lunch|snack|dinner|meal|"
-        r"animo|estado de animo|mood|check.?in)\b"
+        r"sintoma|symptom|dolor|pain|recordatorio|reminder|aviso|"
+        r"agua|water|animo|estado de animo|mood|check.?in)\b"
     )
     if not re.search(domain, text):
         return False
     record_verb = re.search(
-        r"\b(registra|registrar|registrame|anota|anotar|apunta|apuntar|guarda|guardar|"
+        r"\b(pospon|posponer|aplaza|aplazar|snooze|postpone|registres|registra|registrar|registrame|anota|anotar|apunta|apuntar|guarda|guardar|"
         r"agrega|agregar|anade|marca|marcar|record|log|save|add|track|mark)\b",
         text,
     )
     # «Ya me tomé la pastilla», «hoy pesé 80 kg», «mi presión es 120/80», «I took my meds».
     report = re.search(
         r"\b(ya (?:me )?tome|me tome|tome|olvide|se me olvido|desayune|almorce|cene|comi|"
-        r"took|skipped|missed|forgot|had|ate)\b",
+        r"bebi|drank|took|skipped|missed|forgot|had|ate)\b",
         text,
     ) or re.search(r"\d+(?:[.,]\d+)?\s*(?:/\s*\d+|kg|kilos?|bpm|lpm|%|°|grados|c\b)", text)
     question = re.search(r"^(?:que|cual|cuanto|cuando|como|what|which|how|when)\b", text)

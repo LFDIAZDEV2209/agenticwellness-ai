@@ -194,6 +194,19 @@ def _provider_fallback_state(request: ChatRequest) -> dict:
     return {"messages": [fallback_message("provider_failure", language)]}
 
 
+def _public_actions(state, language):
+    from app.vita.actions import proposal_actions
+
+    if not state:
+        return []
+    actions = list(state.get("app_actions", []))
+    if not _last_ai_message(state) or safety_reason(_last_ai_message(state)):
+        return [a for a in actions if a.get("type") == "open_sos"]
+    return actions + proposal_actions(
+        state.get("messages", [])[state.get("turn_start_index", 0) :], language
+    )
+
+
 def _last_ai_message(state: dict | None) -> AIMessage | None:
     messages = (state or {}).get("messages", [])
     start = (state or {}).get("turn_start_index", 0)
@@ -541,7 +554,7 @@ async def chat(
     return ChatResponse(
         thread_id=thread_id,
         answer=_extract_answer(result),
-        actions=result.get("app_actions", []),
+        actions=_public_actions(result, request.language),
         sources=result.get("data_sources", []),
         version_id=version_id,
         agent=result.get("agent") or request.agent or request.agent_type_id or "base",
@@ -803,7 +816,7 @@ async def chat_stream(
             "agent": request.agent_type_id or request.agent,
             "version_id": version_id,
             "routing_reason": getattr(graph, "reason", None),
-            "actions": final_state.get("app_actions", []) if final_state else [],
+            "actions": _public_actions(final_state, request.language),
             "sources": final_state.get("data_sources", []) if final_state else [],
             "suggestions": [
                 s.model_dump()

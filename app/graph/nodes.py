@@ -613,7 +613,20 @@ def make_agent_node(
         if attachment_block:
             prompt = _with_attachment_data(context, attachment_block)
         utterance = state.get("input", "")
+        from app.vita.actions import navigation_action
+
+        navigation = (
+            navigation_action(utterance)
+            if protected and resolve_channel(configurable) in {"text", "voice"}
+            else None
+        )
         product_reply = application_name_reply(utterance, language) if voice else None
+        if navigation:
+            product_reply = (
+                "Tap the shortcut to open it."
+                if language == "en"
+                else "Toca el acceso para abrir esa pantalla."
+            )
         if voice and product_reply is None:
             product_reply = next_step_reply(utterance, turn, language)
 
@@ -741,6 +754,7 @@ def make_agent_node(
         return {
             # Guardrails ya persistió la entrada; no repetirla tras cada herramienta.
             "messages": [response],
+            **({"app_actions": Overwrite([navigation])} if navigation else {}),
             "provider": model.__class__.__name__,
             "agent": profile.key if profile else state.get("agent", "base"),
             "context_agent": profile.key if profile else state.get("agent", "base"),

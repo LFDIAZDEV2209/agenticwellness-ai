@@ -1,0 +1,114 @@
+"""Acciones móviles. Nunca exponer identidad de paciente o argumentos arbitrarios."""
+
+import json
+
+from langchain_core.messages import ToolMessage
+
+from app.vita.capture import PENDING_ARTIFACT
+
+_LABELS = {
+    "snooze_dose": ("Posponer aviso", "Snooze reminder"),
+    "record_symptom": ("Reportar síntoma", "Report symptom"),
+    "record_water": ("Registrar agua", "Log water"),
+    "record_measurement": ("Registrar medición", "Log measurement"),
+    "record_medication_dose": ("Registrar toma", "Log dose"),
+    "record_meal": ("Registrar comida", "Log meal"),
+    "record_checkin": ("Registrar ánimo", "Log mood"),
+}
+_FIELDS = {
+    "snooze_dose": ("scheduledAt", "snoozeMinutes"),
+    "record_symptom": ("symptom", "severity"),
+    "record_water": ("amountMl",),
+    "record_measurement": ("metricCode", "value", "unitCode"),
+    "record_medication_dose": ("scheduledAt", "status"),
+    "record_meal": ("mealCode", "calories", "proteinG", "carbsG", "fatG", "fiberG"),
+    "record_checkin": ("moodScore", "localDate"),
+}
+
+
+def proposal_actions(messages, language):
+    """Solo al serializar JSON/SSE. La credencial opaca permanece fuera del prompt."""
+    actions = []
+    for message in messages:
+        if not isinstance(message, ToolMessage) or message.name not in _FIELDS:
+            continue
+        artifact = message.artifact
+        if not isinstance(artifact, dict) or artifact.get("kind") != PENDING_ARTIFACT:
+            continue
+        try:
+            result = json.loads(message.content)
+            (proposal,) = artifact["proposals"]
+            data = result["data"]
+            if (
+                message.status != "success"
+                or result["status"] != "proposed"
+                or result["saved"] is not False
+                or proposal["tool"] != message.name
+                or data["tool"] != message.name
+                or proposal["channel"] == "vita_whatsapp"
+            ):
+                continue
+            program = data.get("program") or {}
+            row = {**data, **program, **(program.get("meal") or {})}
+            fields = {
+                key: row[key]
+                for key in (*_FIELDS[message.name], "observedAt")
+                if isinstance(row.get(key), (str, int, float))
+            }
+            if _FIELDS[message.name][0] not in fields:
+                continue
+            actions.append(
+                {
+                    "type": "capture_proposal",
+                    "kind": message.name,
+                    "proposalId": proposal["token"],
+                    "expiresAt": proposal["expires_at"],
+                    "requiresAdditionalConfirmation": proposal["requires_additional_confirmation"],
+                    "resumen": _LABELS[message.name][int(language == "en")],
+                    "campos": fields,
+                }
+            )
+        except (KeyError, ValueError, TypeError, AttributeError):
+            continue
+    return actions
+
+
+# Los recursos con identidad (podcast y evaluaciones) siguen requiriendo lectura v1.
+_DESTINATIONS = {
+    "home": ("inicio", "home"),
+    "wellness-plan": ("plan", "plan de bienestar", "wellness plan"),
+    "protocol": ("protocolo", "programa", "protocol", "program"),
+    "wellness-diet": ("nutricion", "dieta", "nutrition", "diet"),
+    "wellness-exercise": ("ejercicio", "ejercicios", "exercise", "workout"),
+    "wellness-vitals": ("signos vitales", "vitales", "vitals", "vital signs"),
+    "wellness-checkin": ("cierre del dia", "check-in", "checkin", "daily check-in"),
+    "wellness-notifications": ("notificaciones", "avisos", "notifications"),
+    "wellness-goal": ("meta", "objetivo", "goal"),
+    "wellness-privacy": ("privacidad", "privacy"),
+    "wellness-year": ("ano", "vista anual", "year"),
+    "prof": ("perfil", "profile"),
+    "com": ("comunidad", "community"),
+    "medications": ("medicamentos", "medicacion", "medications"),
+    "wellness-supplements": ("suplementos", "supplements"),
+    "wellness-supplements-new": ("nuevo suplemento", "new supplement"),
+    "wellness-symptoms": ("sintomas", "symptoms"),
+    "wellness-emergency": ("contacto de emergencia", "emergency contact"),
+    "wellness-weight": ("peso", "peso e imc", "weight", "weight and bmi"),
+}
+
+
+def navigation_action(text):
+    import re
+
+    from app.vita.routing import normalize
+
+    match = re.fullmatch(
+        r"(?:por favor,? |please )?(?:abre(?:me)?|llevame a|ir a|open|take me to|go to) "
+        r"(?:(?:mi|mis|el|la|los|las|my|the) )?([\w -]+?)(?:,? por favor| please)?[.!?]*",
+        normalize(text.strip()),
+    )
+    if match:
+        for destination, names in _DESTINATIONS.items():
+            if match[1] in names:
+                return {"type": "navigate", "destination": destination}
+    return None

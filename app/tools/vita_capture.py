@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Annotated, Any
+import re
+from datetime import datetime
+from typing import Annotated, Any, Literal
+from uuid import UUID
 
 from langchain_core.tools import BaseTool, StructuredTool, tool
 from langgraph.config import get_config
@@ -22,11 +25,17 @@ from app.vita.capture import (
     MEAL_TOOL,
     MEASUREMENT_TOOL,
     MEDICATION_TOOL,
+    SNOOZE_TOOL,
+    SYMPTOM_TOOL,
+    WATER_TOOL,
     CaptureArguments,
     CheckinArguments,
     MealArguments,
     MeasurementArguments,
     MedicationDoseArguments,
+    SnoozeArguments,
+    SymptomArguments,
+    WaterArguments,
     backend_payload,
     capture_channel,
     capture_turn_id,
@@ -170,6 +179,57 @@ record_meal = _propose_tool(
     "Propone registrar una comida del programa (desayuno, almuerzo, merienda o cena) con "
     "nutrientes opcionales que el paciente indique. NO guarda / Propose logging a meal.",
 )
+
+
+@tool(SYMPTOM_TOOL, response_format="content_and_artifact")
+async def record_symptom(
+    symptom: str,
+    severity: Literal["mild", "moderate", "severe"],
+    state: Annotated[dict, InjectedState],
+) -> ToolResult:
+    """Propón el síntoma literal del paciente. Pide la intensidad. Nunca diagnostiques."""
+    from app.vita.routing import normalize
+
+    text = normalize(confirmation_text(state, get_config().get("configurable", {})))
+    levels = {
+        "mild": "leve|mild",
+        "moderate": "moderad[oa]|moderate",
+        "severe": "intens[oa]|sever[oa]|severe",
+    }
+    matches = [level for level, words in levels.items() if re.search(rf"\b(?:{words})\b", text)]
+    if matches != [severity] or normalize(symptom.strip()) not in text:
+        return _failure("ask_for_symptom_and_severity")
+    return await _propose(
+        SYMPTOM_TOOL, SymptomArguments, {"symptom": symptom, "severity": severity}
+    )
+
+
+@tool(SNOOZE_TOOL, response_format="content_and_artifact")
+async def snooze_dose(
+    dose_id: UUID,
+    scheduled_at: datetime,
+    snooze_minutes: Literal[15, 30],
+    state: Annotated[dict, InjectedState],
+) -> ToolResult:
+    """Propón posponer el aviso de get_my_medications. Pide 15 o 30 minutos. Sin cambiar dosis."""
+    text = confirmation_text(state, get_config().get("configurable", {}))
+    if not re.search(
+        r"\b(?:pospon(?:er)?|aplaza(?:r)?|snooze|postpone)\b", text, re.I
+    ) or re.findall(r"\b(15|30)\s*(?:min(?:utos|utes)?|m)?\b", text) != [str(snooze_minutes)]:
+        return _failure("ask_for_snooze_minutes")
+    return await _propose(
+        SNOOZE_TOOL,
+        SnoozeArguments,
+        {"dose_id": dose_id, "scheduled_at": scheduled_at, "snooze_minutes": snooze_minutes},
+    )
+
+
+record_water = _propose_tool(
+    WATER_TOOL,
+    WaterArguments,
+    "Propone sumar agua. Un vaso de la app equivale a 250 ml. Confirma siempre la cantidad. "
+    "Propose logging additional water, 250 ml per standard glass. Never set a goal.",
+)
 record_checkin = _propose_tool(
     CHECKIN_TOOL,
     CheckinArguments,
@@ -272,6 +332,9 @@ VITA_CAPTURE_TOOLS: tuple[BaseTool, ...] = (
     record_measurement,
     record_medication_dose,
     record_meal,
+    snooze_dose,
+    record_symptom,
+    record_water,
     record_checkin,
     confirm_capture,
 )

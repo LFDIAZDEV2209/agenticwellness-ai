@@ -179,6 +179,9 @@ VITA_TOOL_ALLOWLIST = frozenset(
         "record_measurement",
         "record_medication_dose",
         "record_meal",
+        "record_symptom",
+        "snooze_dose",
+        "record_water",
         "record_checkin",
         "confirm_capture",
     }
@@ -404,10 +407,12 @@ def fallback_text(reason: str, language: str | None) -> str:
     if reason == "symptom_report":
         return (
             "I'm sorry you're feeling unwell. Talk with a healthcare professional. "
-            "Would you like to record this symptom?"
+            "Would you like to record this symptom for your team? "
+            "Tell me the symptom and whether it is mild, moderate or severe."
             if language == "en"
             else "Siento que te encuentres mal. Consulta a un profesional de la salud. "
-            "¿Quieres registrar este síntoma?"
+            "¿Quieres registrar este síntoma para tu equipo? "
+            "Dime qué sientes y si es leve, moderado o intenso."
         )
     if reason == "plan_change":
         return (

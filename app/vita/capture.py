@@ -33,9 +33,20 @@ from app.vita.routing import normalize
 MEASUREMENT_TOOL = "record_measurement"
 MEDICATION_TOOL = "record_medication_dose"
 MEAL_TOOL = "record_meal"
+SYMPTOM_TOOL = "record_symptom"
+SNOOZE_TOOL = "snooze_dose"
+WATER_TOOL = "record_water"
 CHECKIN_TOOL = "record_checkin"
 CONFIRM_TOOL = "confirm_capture"
-CAPTURE_PROPOSE_TOOLS = (MEASUREMENT_TOOL, MEDICATION_TOOL, MEAL_TOOL, CHECKIN_TOOL)
+CAPTURE_PROPOSE_TOOLS = (
+    MEASUREMENT_TOOL,
+    MEDICATION_TOOL,
+    MEAL_TOOL,
+    CHECKIN_TOOL,
+    WATER_TOOL,
+    SYMPTOM_TOOL,
+    SNOOZE_TOOL,
+)
 VITA_CAPTURE_TOOL_NAMES = frozenset({*CAPTURE_PROPOSE_TOOLS, CONFIRM_TOOL})
 
 # Canal del harness → procedencia canónica del backend (`VitaCaptureRules.IsChannel`).
@@ -89,6 +100,28 @@ class MealArguments(CaptureArguments):
     observed_at: AwareDatetime | None = None
 
 
+class SymptomArguments(CaptureArguments):
+    symptom: str = Field(min_length=1, max_length=200)
+    severity: Literal["mild", "moderate", "severe"]
+    observed_at: AwareDatetime | None = None
+
+
+class SnoozeArguments(CaptureArguments):
+    dose_id: UUID
+    scheduled_at: AwareDatetime
+    snooze_minutes: Literal[15, 30]
+
+
+class WaterArguments(CaptureArguments):
+    amount_ml: int = Field(
+        strict=True,
+        ge=1,
+        le=5000,
+        description="Cantidad adicional en ml. Un vaso estándar de la app son 250 ml.",
+    )
+    observed_at: AwareDatetime | None = None
+
+
 class CheckinArguments(CaptureArguments):
     mood_score: int = Field(ge=1, le=5, description="Ánimo del día de 1 (muy mal) a 5 (muy bien).")
     observed_at: AwareDatetime | None = None
@@ -125,6 +158,16 @@ def backend_payload(tool: str, arguments: CaptureArguments) -> dict[str, Any]:
         meal = {"mealCode": data.pop("meal_code")}
         meal.update({names.get(key, key): value for key, value in data.items()})
         return {"meal": meal}
+    if tool == SYMPTOM_TOOL:
+        return data
+    if tool == SNOOZE_TOOL:
+        return {
+            "doseId": data["dose_id"],
+            "scheduledAt": data["scheduled_at"],
+            "snoozeMinutes": data["snooze_minutes"],
+        }
+    if tool == WATER_TOOL:
+        return {"meal": {"mealCode": "agua", "amountMl": data["amount_ml"]}}
     if tool == CHECKIN_TOOL:
         return {"moodScore": data["mood_score"]}
     raise ValueError(f"Tool de captura desconocida: {tool!r}")

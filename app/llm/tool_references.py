@@ -15,6 +15,9 @@ _READS = {
 _ARGUMENTS = {tool: field for _, tool, field in _READS.values()}
 
 
+_ARGUMENTS["snooze_dose"] = "dose_id"
+
+
 async def invoke_with_tool_references(model, prompt: list[BaseMessage]) -> AIMessage:
     references: dict[str, str] = {}
     owners: dict[str, str] = {}
@@ -50,7 +53,9 @@ async def invoke_with_tool_references(model, prompt: list[BaseMessage]) -> AIMes
         if field:
             args = dict(call["args"])
             alias = args.pop(field, None)
-            if isinstance(alias, str) and owners.get(alias) == call["name"]:
+            if isinstance(alias, str) and owners.get(alias) == (
+                "record_medication_dose" if call["name"] == "snooze_dose" else call["name"]
+            ):
                 args[field] = references[alias]
             call = {**call, "args": args}
         calls.append(call)

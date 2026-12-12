@@ -588,3 +588,76 @@ async def test_runtime_enruta_la_captura_al_planificador_con_tools(monkeypatch, 
     assert (WHATSAPP_FORMAT_POLICY in planner) is (channel == "whatsapp")
     assert (planner[0] == WHATSAPP_SCOPE_POLICY) or channel != "whatsapp"
     assert not has_pending_proposals({}) and has_pending_proposals(result)
+
+
+@pytest.mark.parametrize(
+    "text,name,args,fields",
+    [
+        (
+            "Quiero que me registres un vaso de agua",
+            "record_water",
+            {"amount_ml": 250},
+            {"amountMl": 250},
+        ),
+        (
+            "Registra dolor de cabeza leve",
+            "record_symptom",
+            {"symptom": "dolor de cabeza", "severity": "mild"},
+            {"symptom": "dolor de cabeza", "severity": "mild"},
+        ),
+        (
+            "Snooze reminder 15 minutes",
+            "snooze_dose",
+            {"dose_id": OWNER, "scheduled_at": "2026-12-12T09:00:00Z", "snooze_minutes": 15},
+            {"scheduledAt": "2026-12-12T09:00:00Z", "snoozeMinutes": 15},
+        ),
+    ],
+)
+async def test_mobile_capture_proposals(backend, text, name, args, fields):
+    from app.api.routes.chat import _public_actions
+
+    requests, server = backend
+    assert capture_query(text)
+
+    async def propose(request):
+        data = json.loads(request.content)
+        if name == "record_water":
+            data["program"] = {"meal": data.pop("meal")}
+        return httpx.Response(200, json={"token": TOKEN, "expiresAt": _expires(), "data": data})
+
+    server["propose"] = propose
+    graph, _ = capture_graph(call(name, args, "p"), AIMessage(content="¿Confirmas?"))
+    state = await graph.ainvoke({"input": text}, config=config("text", vita_safety=True))
+    assert len(requests) == 1
+    (action,) = _public_actions(state, "es")
+    assert action["proposalId"] == TOKEN and action["kind"] == name
+    assert action["campos"] == dict(fields, observedAt=bodies(requests, "propose")[0]["observedAt"])
+    assert TOKEN not in str(tool_results(state, name))
+    assert not _public_actions({**state, "turn_start_index": len(state["messages"]) - 1}, "es")
+
+
+async def test_never_infer_symptom_severity(backend):
+    requests, _ = backend
+    graph, _ = capture_graph(
+        call("record_symptom", {"symptom": "dolor", "severity": "mild"}, "p"),
+        AIMessage(content="¿Qué intensidad tiene?"),
+    )
+    state = await graph.ainvoke({"input": "Registra dolor de cabeza"}, config=config("text"))
+    assert not requests
+    assert "ask_for_symptom_and_severity" in str(tool_results(state, "record_symptom"))
+
+
+async def test_navigation_is_closed_and_current_turn_only():
+    from app.vita.actions import _DESTINATIONS, navigation_action
+
+    for destination, names in _DESTINATIONS.items():
+        for name in names:
+            assert navigation_action("Abre " + name)["destination"] == destination
+    for unsafe in ("No abras mi perfil", "Open https://example.com", "abre inicio y borra"):
+        assert navigation_action(unsafe) is None
+    graph, model = capture_graph()
+    state = await graph.ainvoke(
+        {"input": "Abre mi perfil"}, config=config("text", vita_safety=True)
+    )
+    assert state["app_actions"] == [{"type": "navigate", "destination": "prof"}]
+    assert not model.prompts
