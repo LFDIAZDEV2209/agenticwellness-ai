@@ -374,9 +374,12 @@ async def _bounded_stream(graph, inputs, *, config, vita: bool = False):
             await stream.aclose()
 
 
-def _turn_collector(request: ChatRequest, thread_id: str, execution_id: str) -> TurnTraceCollector:
+def _turn_collector(
+    request: ChatRequest, thread_id: str, execution_id: str, *, request_started: float | None = None
+) -> TurnTraceCollector:
     """Traza técnica del turno (sin contenido); el canal sale de la política única."""
     return TurnTraceCollector(
+        request_started=request_started,
         thread_id=_storage_thread_id(request.user_id, thread_id),
         channel=request.channel or "text",
         patient_id=request.patient_id or request.user_id,
@@ -607,6 +610,7 @@ async def chat_stream(
     base_graph=Depends(get_graph),
 ) -> StreamingResponse:
     """Streaming del agente vía Server-Sent Events (tokens + nodos en vivo)."""
+    request_started = time.perf_counter()
     _check_rate_limit(http_request, request.user_id)
     thread_id = request.thread_id or str(uuid.uuid4())
 
@@ -633,7 +637,7 @@ async def chat_stream(
 
     started = time.perf_counter()
     flow_trace: list[dict[str, object]] = []
-    collector = _turn_collector(request, thread_id, execution_id)
+    collector = _turn_collector(request, thread_id, execution_id, request_started=request_started)
 
     async def event_generator():
         final_state: dict | None = None
@@ -694,6 +698,10 @@ async def chat_stream(
                         if node_name:
                             token_payload["node"] = node_name
                         payload = json.dumps(token_payload, ensure_ascii=False)
+                        if collector.first_token_ms is None:
+                            collector.first_token_ms = int(
+                                (time.perf_counter() - request_started) * 1000
+                            )
                         yield f"event: message\ndata: {payload}\n\n"
                 elif mode == "updates":
                     for node_name in chunk:
@@ -755,6 +763,13 @@ async def chat_stream(
             turn_status, turn_error = (
                 ("completed", None) if final_state is not None else ("failed", "stream_interrupted")
             )
+            # A completed graph has already checked the whole reply. Do not put
+            # audit writes on the path to the first visible SSE message.
+            if protected and final_state is not None:
+                answer = _extract_answer(final_state)
+                payload = json.dumps({"type": "token", "content": answer}, ensure_ascii=False)
+                collector.first_token_ms = int((time.perf_counter() - request_started) * 1000)
+                yield f"event: message\ndata: {payload}\n\n"
         except Exception as exc:
             turn_status, turn_error = (
                 "failed",
@@ -764,6 +779,10 @@ async def chat_stream(
             error = "No fue posible procesar la solicitud."
             if protected and not isinstance(exc, (VoiceContextError, ThreadBusyError)):
                 final_state = _provider_fallback_state(request)
+                answer = _extract_answer(final_state)
+                payload = json.dumps({"type": "token", "content": answer}, ensure_ascii=False)
+                collector.first_token_ms = int((time.perf_counter() - request_started) * 1000)
+                yield f"event: message\ndata: {payload}\n\n"
             else:
                 final_state = None
                 payload = json.dumps({"type": "error", "error": error}, ensure_ascii=False)
@@ -815,8 +834,6 @@ async def chat_stream(
         if protected and final_state is not None:
             answer = _extract_answer(final_state)
             done_payload["answer"] = answer
-            payload = json.dumps({"type": "token", "content": answer}, ensure_ascii=False)
-            yield f"event: message\ndata: {payload}\n\n"
         if attachment_context is not None:
             done_payload["attachments"] = [
                 a.model_dump() for a in _attachment_results(attachment_context)

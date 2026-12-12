@@ -446,6 +446,7 @@ def capability_scope(text: str, *, unambiguous: bool = False) -> str | None:
     if re.fullmatch(
         r"(?:(?:y|and|what about|how about) )?(?:(?:para|en|for) )?(?:(?:el|la|mi|my|the) )?"
         r"(?:desayuno|almuerzo|merienda|cena|breakfast|lunch|snack|dinner)(?: de hoy| today)?"
+        r"(?:[?.] (?:explicame los detalles|explain the details))?"
         r"|que (?:hay (?:de|para) (?:el |la )?|toca (?:comer )?(?:en |para )?(?:el |la )?)?"
         r"(?:almuerzo|desayuno|ceno|cena|merienda)(?: hoy)?"
         r"|que (?:me toca |puedo |debo |voy a |hay para |toca |toca para )?"

@@ -45,7 +45,13 @@ from app.memory.adaptive import AdaptiveMemoryService
 from app.memory.service import UserMemoryService
 from app.safety.guardrails import check_input_guardrails
 from app.safety.motor_evidence import current_motor_read
-from app.safety.motor_reply import MOTOR_POLICY, RETRY_POLICY, headache_reply, motor_context
+from app.safety.motor_reply import (
+    MOTOR_POLICY,
+    RETRY_POLICY,
+    direct_motor_reply,
+    headache_reply,
+    motor_context,
+)
 from app.safety.vita_delivery import (
     GENERATION_POLICY,
     SAFETY_EVENT,
@@ -434,6 +440,7 @@ def make_agent_node(
     tools: list[BaseTool] | None = None,
     profile_resolver: Callable[[AgentState], Awaitable[AgentProfile | None]] | None = None,
     final_response: bool = False,
+    direct_scope: str | None = None,
 ) -> Callable[[AgentState], Awaitable[dict]]:
     """Crea el nodo que invoca al LLM con las tools enlazadas (`bind_tools`).
 
@@ -611,6 +618,11 @@ def make_agent_node(
         product_reply = application_name_reply(utterance, language) if voice else None
         if protected and headache_report(configurable.get("voice_user_text") or utterance):
             product_reply = headache_reply(data if scope == "nutrition" else {}, language)
+
+        if motor and not attachments and direct_scope == scope:
+            product_reply = product_reply or direct_motor_reply(
+                configurable.get("voice_user_text") or utterance, scope, data, language, voice=voice
+            )
 
         async def generate(messages):
             if isinstance(model, (PrivateChatOpenAI, PrivateChatAnthropic)):
