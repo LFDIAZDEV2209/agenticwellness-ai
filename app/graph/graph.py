@@ -83,6 +83,7 @@ def build_graph(
     max_tool_calls: int = 8,
     tool_timeout_seconds: float = 3,
     prepare_tools: list[str] | None = None,
+    direct_scope: str | None = None,
     final_after_tools: bool = False,
     retrieval_scope: RagScope = "program",
     record_topic: str | None = None,
@@ -114,6 +115,7 @@ def build_graph(
             system_prompt=system_prompt,
             tools=tools or [],
             prepare_tools=prepare_tools,
+            direct_scope=direct_scope,
             enable_memory=enable_memory,
             max_tool_calls=max_tool_calls,
             tool_timeout_seconds=tool_timeout_seconds,
@@ -188,6 +190,7 @@ def _build_final_graph(
     system_prompt,
     tools,
     prepare_tools,
+    direct_scope,
     enable_memory,
     max_tool_calls,
     tool_timeout_seconds,
@@ -209,6 +212,7 @@ def _build_final_graph(
             system_prompt,
             tools=[],
             final_response=True,
+            direct_scope=direct_scope,
         ),
     )
     target = "prepare" if prepare_tools else "answer"

@@ -248,7 +248,11 @@ async def resolve_turn(
         tools.append(make_retrieve_tool(knowledge_base_ids=ids))
     if ids or patient_retrieval:
         prepare.append("retrieve_knowledge")
-    voice_model = settings.vita_voice_model if channel == "voice" else None
+    # Only the general, public knowledge route shares the low-latency model.
+    quick_read = bool(
+        ids and not scope and not plan_record and not private_query and not patient_retrieval
+    )
+    voice_model = settings.vita_voice_model if channel == "voice" or quick_read else None
     voice_options = {"max_tokens": settings.vita_voice_max_tokens} if channel == "voice" else {}
     # Solo saludos/servicio se responden sin tools. Cualquier otra consulta sin
     # scope conserva el bucle de tools para poder leer el plan del paciente.
@@ -261,6 +265,7 @@ async def resolve_turn(
         tools=tools,
         max_tool_calls=3,
         prepare_tools=prepare_tools,
+        direct_scope=scope if not ground and not plan_record else None,
         final_after_tools=plan_record and channel == "voice",
         retrieval_scope="patient" if patient_retrieval else "program",
         record_topic=record_topic,

@@ -85,6 +85,7 @@ class TurnTrace:
     error_code: str | None
     execution_id: str | None
     message_ref: str | None
+    first_token_ms: int | None = None
     events: list[TraceEvent] = field(default_factory=list)
 
     def to_log(self) -> dict[str, Any]:
@@ -94,6 +95,7 @@ class TurnTrace:
             "agent": self.agent_id,
             "status": self.status,
             "latency_ms": self.latency_ms,
+            "first_token_ms": self.first_token_ms,
             "tokens_in": self.tokens_in,
             "tokens_out": self.tokens_out,
             "error_code": self.error_code,
@@ -126,6 +128,7 @@ class TurnTraceCollector(AsyncCallbackHandler):
         agent_id: str | None = None,
         execution_id: str | None = None,
         clock: Callable[[], float] = time.perf_counter,
+        request_started: float | None = None,
     ) -> None:
         self.thread_id = thread_id
         self.channel = channel
@@ -133,8 +136,10 @@ class TurnTraceCollector(AsyncCallbackHandler):
         self.agent_id = agent_id
         self.execution_id = execution_id
         self._clock = clock
-        self._started_wall = datetime.now(UTC)
-        self._started = clock()
+        now = clock()
+        self._started = now if request_started is None else request_started
+        self._started_wall = datetime.now(UTC) - timedelta(seconds=now - self._started)
+        self.first_token_ms: int | None = None
         self._open: dict[UUID, tuple[str, str, float]] = {}
         self._open_nodes: set[str] = set()
         self.events: list[TraceEvent] = []
@@ -277,6 +282,7 @@ class TurnTraceCollector(AsyncCallbackHandler):
             started_at=self._started_wall,
             finished_at=self._started_wall + timedelta(milliseconds=latency),
             latency_ms=latency,
+            first_token_ms=self.first_token_ms,
             tokens_in=totals.input_tokens,
             tokens_out=totals.output_tokens,
             cost_usd=round(cost, 6) if has_usage else None,

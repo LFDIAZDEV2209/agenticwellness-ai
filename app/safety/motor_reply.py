@@ -37,6 +37,26 @@ and latestCheckIn.adherencePercent if present. Avoid claims about completed work
 Only mention streak as the exact digit count in days, including zero."""
 
 
+def headache_reply(data, language):
+    # El objetivo diario no es una pauta para el síntoma.
+    nutrition = data.get("nutrition")
+    water = nutrition.get("waterMl") if isinstance(nutrition, dict) else None
+    has_target = type(water) is int and water > 0
+    if language == "en":
+        reply = "I'm sorry your head hurts. Please talk to your care team about the pain."
+        if has_target:
+            reply += f" Your plan lists a daily water target of {water} ml."
+    else:
+        reply = "Siento que te duela la cabeza. Coméntale el dolor a tu profesional de salud."
+        if has_target:
+            reply += f" En tu plan, la meta diaria de agua es de {water} ml."
+    return reply + (
+        " Would you like to record the symptom?"
+        if language == "en"
+        else " ¿Quieres registrar el síntoma?"
+    )
+
+
 def _rows(rows):
     return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
 
@@ -127,3 +147,118 @@ def motor_context(history, question, scope, data):
             message = message.model_copy(update={"content": content})
         messages.append(message)
     return messages
+
+
+def _catalog_text(value, language):
+    label = value.get(language) if isinstance(value, dict) else value
+    if isinstance(label, str) and re.fullmatch(r"[\w /(),.'%-]{1,100}", label):
+        return label.strip()
+    return None
+
+
+def _positive(value):
+    return type(value) in (int, Decimal) and 0 < value <= 100000
+
+
+def direct_motor_reply(question, scope, data, language, *, voice=False):
+    """Only literal lookups from this turn. Explanations and comparisons stay generative."""
+    q = normalize(question).strip(" ¿?¡!.")
+    en = language == "en"
+    lang = "en" if en else "es"
+    if scope == "exercise" and re.fullmatch(
+        r"(?:(?:que|cual es mi) (?:ejercicio|rutina|entrenamiento)(?: tengo| me toca)?|"
+        r"mi (?:rutina|entreno|ejercicio))(?: para)?(?: hoy| de hoy)?|"
+        r"(?:what(?: is|'s) my |my )(?:workout|exercise|training)(?: for)?(?: today)?",
+        q,
+    ):
+        session = data.get("exercise")
+        if isinstance(session, dict):
+            title = _catalog_text(session.get("name"), lang)
+            minutes = session.get("minutes")
+            if title and _positive(minutes):
+                return (
+                    f"Today you have {title}. The session lasts {minutes} minutes."
+                    if en
+                    else f"Hoy te toca {title}. La sesión dura {minutes} minutos."
+                )
+    if scope != "nutrition":
+        return None
+    daily = re.fullmatch(
+        r"(?:(?:cual es|muestrame) )?mi plan nutricional(?:(?: de| para)? hoy)?|"
+        r"(?:(?:what is|show me) )?my nutrition(?:al)? plan(?: today| for today)?",
+        q,
+    )
+    slot = next(
+        (
+            key
+            for key, pattern in _MENUS.items()
+            if re.fullmatch(
+                r"(?:que me toca(?: comer)?(?: en el| en la| de| para)? |y (?:el|la) |"
+                r"que tengo en el menu del? |what do i have for (?:my )?)?"
+                rf"(?:{pattern})(?: de hoy| hoy| today)?"
+                r"(?:[?.,] dime los alimentos y las porciones(?: en gramos)?)?",
+                q,
+            )
+        ),
+        None,
+    )
+    if not daily and not slot:
+        return None
+    lines = []
+    if daily:
+        targets = data.get("nutrition")
+        if not isinstance(targets, dict) or not _positive(targets.get("kcal")):
+            return None
+        kcal = targets["kcal"]
+        lines.append(
+            f"Your plan for today includes {kcal} kcal."
+            if en
+            else f"Tu plan de hoy incluye {kcal} kcal."
+        )
+        macros = []
+        for key, es, english in (
+            ("proteinG", "proteína", "protein"),
+            ("carbsG", "carbohidratos", "carbs"),
+            ("fatG", "grasa", "fat"),
+            ("fiberG", "fibra", "fiber"),
+        ):
+            value = targets.get(key)
+            if _positive(value):
+                macros.append(f"{value} g of {english}" if en else f"{value} g de {es}")
+        if macros:
+            lines.append(", ".join(macros) + ".")
+        water = targets.get("waterMl")
+        if _positive(water):
+            lines.append(
+                f"Your water goal is {water} ml." if en else f"Tu meta de agua es de {water} ml."
+            )
+        if voice:
+            lines.append(
+                "Which meal would you like to hear about?"
+                if en
+                else "¿Qué comida quieres que repasemos?"
+            )
+            return " ".join(lines)
+        lines.append(
+            "Here's one option for each meal." if en else "Te cuento una opción para cada comida."
+        )
+    meals = _rows(data.get("meals"))
+    if slot:
+        meals = [m for m in meals if m.get("id") == slot]
+    if not meals:
+        return None
+    for meal in meals:
+        title = _catalog_text(meal.get("name"), lang)
+        options = _rows(meal.get("options"))
+        if not title or not options or not (items := _rows(options[0].get("items"))):
+            return None
+        portions = []
+        for item in items:
+            food = _catalog_text(item.get("name"), lang)
+            grams = item.get("grams")
+            if not food or not _positive(grams):
+                return None
+            portions.append(f"{food} ({grams} g)")
+        lead = ("One option for " if en else "Una opción para tu ") if slot else ""
+        lines.append(lead + title + " — " + ", ".join(portions) + ".")
+    return "\n".join(lines)

@@ -415,8 +415,21 @@ def capture_query(text: str) -> bool:
     return bool(record_verb or (report and not question))
 
 
+def headache_report(text: str) -> bool:
+    # Solo el reporte simple, sin indicaciones, cambios de dosis ni señales adicionales.
+    return bool(
+        re.fullmatch(
+            r"(?:(?:hola[ ,]+)?(?:vita[ ,]+)?(?:hoy )?(?:me duele la cabeza|tengo dolor de cabeza)"
+            r"|i have a headache|my head hurts)[.!]?",
+            normalize(text.strip()),
+        )
+    )
+
+
 def capability_scope(text: str, *, unambiguous: bool = False) -> str | None:
     """Atajos a lecturas; los datos reales y sus permisos siempre vienen de BACK."""
+    if headache_report(text):
+        return "nutrition"
     text = _positive_text(text)
     question = re.sub(r"^vita[ ,¿]+", "", text.strip("¿?¡! .,;"))
     # ASR puede separar saludo y pregunta con puntuación y palabras inciertas.
@@ -442,6 +455,7 @@ def capability_scope(text: str, *, unambiguous: bool = False) -> str | None:
     if re.fullmatch(
         r"(?:(?:y|and|what about|how about) )?(?:(?:para|en|for) )?(?:(?:el|la|mi|my|the) )?"
         r"(?:desayuno|almuerzo|merienda|cena|breakfast|lunch|snack|dinner)(?: de hoy| today)?"
+        r"(?:[?.] (?:explicame los detalles|explain the details))?"
         r"|que (?:hay (?:de|para) (?:el |la )?|toca (?:comer )?(?:en |para )?(?:el |la )?)?"
         r"(?:almuerzo|desayuno|ceno|cena|merienda)(?: hoy)?"
         r"|que (?:me toca |puedo |debo |voy a |hay para |toca |toca para )?"
