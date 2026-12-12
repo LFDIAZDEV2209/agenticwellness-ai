@@ -44,7 +44,8 @@ from app.llm.tool_references import invoke_with_tool_references
 from app.memory.adaptive import AdaptiveMemoryService
 from app.memory.service import UserMemoryService
 from app.safety.guardrails import check_input_guardrails
-from app.safety.motor_reply import motor_reply
+from app.safety.motor_evidence import current_motor_read
+from app.safety.motor_reply import MOTOR_POLICY, RETRY_POLICY, motor_context
 from app.safety.vita_delivery import (
     GENERATION_POLICY,
     SAFETY_EVENT,
@@ -579,6 +580,12 @@ def make_agent_node(
             # perfil/documentos no convierten un resumen en una lectura completa.
             system_blocks.append(VOICE_DELIVERY_POLICY)
 
+        turn = state["messages"][state.get("turn_start_index", 0) :]
+        scope, data = current_motor_read(turn) if protected else (None, {})
+        motor = bool(data and scope in {"nutrition", "progress", "exercise"})
+        if motor:
+            history = motor_context(history, state.get("input", ""), scope, data)
+            system_blocks.append(MOTOR_POLICY)
         context = build_context(
             identity=active_prompt,
             memory=state.get("memory_context") or "",
@@ -597,18 +604,19 @@ def make_agent_node(
             prompt = _with_attachment_data(context, attachment_block)
         utterance = state.get("input", "")
         product_reply = application_name_reply(utterance, language) if voice else None
-        if protected and product_reply is None:
-            product_reply = motor_reply(
-                utterance, state["messages"][state.get("turn_start_index", 0) :], language
-            )
+
+        async def generate(messages):
+            if isinstance(model, (PrivateChatOpenAI, PrivateChatAnthropic)):
+                return await invoke_with_tool_references(active_model, messages)
+            return await active_model.ainvoke(messages)
+
         provider_failed = False
         try:
-            if product_reply is not None:
-                response = AIMessage(content=product_reply)
-            elif isinstance(model, (PrivateChatOpenAI, PrivateChatAnthropic)):
-                response = await invoke_with_tool_references(active_model, prompt)
-            else:
-                response = await active_model.ainvoke(prompt)
+            response = (
+                AIMessage(content=product_reply)
+                if product_reply is not None
+                else await generate(prompt)
+            )
         except Exception as exc:
             if not protected:
                 raise
@@ -629,6 +637,19 @@ def make_agent_node(
                 prior_input = _latest_user_text(list(state.get("messages", []))[:turn_start])
                 reason = emergency_delivery_reason(candidate, utterance, prior_input)
                 reason = reason or classify_output(candidate, turn=state["messages"][turn_start:])
+                if motor and reason in {"engine_decision", "unverified_activity"}:
+                    # Un único segundo borrador, sin copiar el anterior ni volver a ejecutar tools.
+                    # Un fallo conserva el rechazo original, nunca se transmite el borrador.
+                    with suppress(Exception):
+                        retry = await generate([SystemMessage(content=RETRY_POLICY), *prompt])
+                        if not retry.tool_calls:
+                            revised = extract_message_text(retry.content)
+                            retry_reason = emergency_delivery_reason(
+                                revised, utterance, prior_input
+                            )
+                            retry_reason = retry_reason or classify_output(revised, turn=turn)
+                            if not retry_reason:
+                                response, candidate, reason = retry, revised, None
                 if reason:
                     await adispatch_custom_event(
                         SAFETY_EVENT, {"reason": reason, "fingerprint": fingerprint(candidate)}

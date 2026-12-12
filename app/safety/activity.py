@@ -1,6 +1,7 @@
 """Una sesión programada y una racha general no acreditan ejercicio completado."""
 
 import re
+from decimal import Decimal
 
 from app.safety.motor_evidence import motor_values
 
@@ -20,9 +21,35 @@ _SERIES = re.compile(r"\b(?:racha|streak|seguidos|consecutivos|consecutive|in a 
 _DAYS = re.compile(r"\b(\d{1,4})[ -]+(?:dias?|days?)\b")
 
 
+_POINTS = re.compile(
+    r"\b(?:([0-9]+(?:[., ]\d{3})*)\s*(?:puntos|points|xp)\b|"
+    r"(?:puntos|points|xp|saldo|balance)\s*[:=]\s*(\d+(?:[., ]\d{3})*))"
+)
+_LEVEL = re.compile(r"\b(?:nivel|level)\s*[:=]?\s*(\d+)\b")
+_DAY = re.compile(r"\b(?:dia|day)\s+(\d+)\b")
+_PERCENT = re.compile(r"\b(\d+(?:[.,]\d+)?)\s*(?:%|por ciento|percent\b)")
+
+
+def _unverified_progress(text, turn):
+    claims = []
+    for before, after in _POINTS.findall(text):
+        claims.append(("points", re.sub(r"[., ]", "", before or after)))
+    claims.extend(("level", number) for number in _LEVEL.findall(text))
+    if re.search(r"\b(?:progreso|progress|racha|streak|puntos|points|nivel|level)\b", text):
+        claims.extend(("day", number) for number in _DAY.findall(text))
+    if re.search(r"\b(?:adherencia|cumplimiento|adherence|compliance)\b", text):
+        claims.extend(("adherence", number.replace(",", ".")) for number in _PERCENT.findall(text))
+    if not claims:
+        return False
+    values = motor_values(turn)
+    return any((key, Decimal(number)) not in values for key, number in claims)
+
+
 def unverified_activity(text, turn):
+    if _unverified_progress(text, turn):
+        return True
     evidence = None
-    for sentence in re.split(r"[.!?;\n]+", text):
+    for sentence in re.split(r"(?<!\d)[.!?;\n]+|[!?;\n]+|\.(?!\d)", text):
         if not sentence:
             continue
         activity = _ACTIVITY.search(sentence)
