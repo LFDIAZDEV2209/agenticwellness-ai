@@ -68,3 +68,8 @@ async def test_nudge_uses_only_owner_topic_and_structured_signals(monkeypatch):
     )
     invoke.side_effect = TimeoutError
     assert await nudges.nudge(data, graph) == {}
+
+
+@pytest.mark.parametrize("screen", ["home", "wellness-diet", "exercise", "protocol", "profile"])
+def test_shell_modules_after_gateway_mapping(screen):
+    assert facts(screen=screen).screen == screen

@@ -76,7 +76,7 @@ Un 400 o 422 indica datos inválidos o caducados. Un 401 o 403 exige revisar ses
 
 ## N1 · Burbuja de acompañamiento
 
-`GET /api/v1/vita/nudges?screen=home` con JWT de app. Usar los identificadores de navegación de este contrato. Consultar solo al estabilizar la pantalla en primer plano, sin bloquear la interacción. Cancelar al cambiar de pantalla o cuenta. No sondear durante el scroll. Descartar respuestas tardías. El servidor usa la hora local del paciente, el consentimiento proactivo de chat y el presupuesto compartido. No guardar ni registrar mensajes.
+`GET /api/v1/vita/nudges?screen=home` con JWT de app. El shell puede enviar directamente su identificador de módulo en `screen` (`home`, `diet`, `exercise`, `protocol` o `profile`). Para mostrar el globo usar `text = message` y conservar el `source` de la pantalla. Las acciones de servidor no se convierten en instrucciones al modelo. Consultar solo al estabilizar la pantalla en primer plano, sin bloquear la interacción. Cancelar al cambiar de pantalla o cuenta. No sondear durante el scroll. Descartar respuestas tardías. El servidor usa la hora local del paciente, el consentimiento proactivo de chat y el presupuesto compartido. No guardar ni registrar mensajes.
 
 - 204, error o falta de conexión significa silencio. Sin indicador de carga ni aviso.
 - 200 devuelve un objeto. Mostrar `message` como texto plano y ofrecer cierre. `action` es opcional. Solo al tocar, `navigate` abre el destino, `open_voice` abre la llamada y `register` abre el formulario indicado sin guardar. Ignorar acciones desconocidas.

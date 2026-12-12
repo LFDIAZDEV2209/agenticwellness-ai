@@ -26,6 +26,7 @@ class Signals(BaseModel):
     user_id: UUID
     screen: Literal[
         "home",
+        "profile",
         "protocol",
         "wellness-plan",
         "wellness-diet",
