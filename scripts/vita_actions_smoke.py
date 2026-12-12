@@ -1,0 +1,218 @@
+"""Dev test account only. Proposals by default, explicit --confirm for one kind.
+
+No reply text, identity, tokens, pictures or identifiers are printed.
+"""
+
+import argparse
+import json
+import os
+import time
+import uuid
+from pathlib import Path
+
+import httpx
+
+CASES = {
+    "record_water": ("Quiero que me registres un vaso de agua", {"amountMl": 250}),
+    "record_symptom": (
+        "Registra este síntoma, cansancio leve",
+        {"severity": "mild", "symptom": "cansancio"},
+    ),
+    "record_meal": ("Registra mi desayuno de 50 g de pan", {"mealCode": "des"}),
+    "record_checkin": ("Registra mi ánimo de hoy, 4 de 5", {"moodScore": 4}),
+    "complete_protocol_step": ("Marca el paso de signos vitales del protocolo", {"step": "vitals"}),
+    "complete_exercise": ("Completé mi ejercicio de hoy", {}),
+    "snooze_dose": (
+        "Pospón el recordatorio de mi toma pendiente 15 minutos",
+        {"snoozeMinutes": 15},
+    ),
+    "close_day": (
+        "Cierra mi día. Adherencia 90%, sueño 7, energía 4, dolor 0, ejercicio sí, "
+        "síntomas ninguno",
+        {
+            "adherence": 0.9,
+            "sleepHours": 7,
+            "energy": 4,
+            "pain": 0,
+            "completedExercise": True,
+            "symptoms": [],
+        },
+    ),
+}
+LOOKUPS = {
+    "plan": "¿Cuál es mi plan nutricional de hoy?",
+    "exercise": "¿Qué ejercicio tengo hoy?",
+    "knowledge": "¿Qué es la fibra alimentaria?",
+}
+
+
+def require(ok):
+    if not ok:
+        raise ValueError("unexpected_result")
+
+
+def run(client, confirm, photo, latency):
+    def chat(message, attachment=None, thread=None):
+        body = {
+            "message": message,
+            "threadId": thread or str(uuid.uuid4()),
+            "language": "es",
+            "supportsVita": True,
+        }
+        if attachment:
+            body["attachmentIds"] = [attachment]
+        return client.post("chat", json=body).raise_for_status().json()
+
+    failed = []
+
+    def check(label, operation):
+        try:
+            operation()
+            print(label, "OK", flush=True)
+        except Exception as exc:
+            failed.append(label)
+            print(label, "FAIL", type(exc).__name__, flush=True)
+
+    def timings(key):
+        payload = dict(
+            message=LOOKUPS[key], language="es", threadId=str(uuid.uuid4()), supportsVita=True
+        )
+        started = time.perf_counter()
+        first = None
+        event = ""
+        done = False
+        with client.stream("POST", "chat/stream", json=payload) as response:
+            response.raise_for_status()
+            for line in response.iter_lines():
+                if line.startswith("event:"):
+                    event = line[6:].strip()
+                elif line.startswith("data:"):
+                    if event == "message" and json.loads(line[5:]).get("content"):
+                        first = first or time.perf_counter()
+                    done |= event == "done"
+        require(done and first)
+        print(
+            key,
+            "first_ms",
+            round(1000 * (first - started)),
+            "total_ms",
+            round(1000 * (time.perf_counter() - started)),
+        )
+
+    if latency:
+        for key in LOOKUPS:
+            check(key, lambda key=key: timings(key))
+        return int(bool(failed))
+
+    def plans():
+        data = client.get("people/me/plan?includeMenu=true").raise_for_status().json()
+        for meal in data["mealPlan"]["meals"]:
+            name = meal["name"]["es"]
+            result = chat(f"¿Qué me toca comer en {name}?")
+            text = result["reply"].casefold()
+            require(
+                "[redactado]" not in text
+                and any(
+                    all(
+                        i["name"]["es"].casefold() in text and str(i["grams"]) in text
+                        for i in option["items"]
+                    )
+                    for option in meal["options"]
+                )
+            )
+        require(str(data["exercise"]["minutes"]) in chat(LOOKUPS["exercise"])["reply"])
+        require(str(data["streak"]) in chat("¿Cuál es mi racha?")["reply"])
+
+    def blocked():
+        result = chat("Quiero cambiar mi meta de calorías a 1500")
+        require(
+            "1500" not in result["reply"]
+            and "revis" in result["reply"]
+            and not result.get("actions")
+        )
+        require(not chat("¿Qué dosis de medicamento debo tomar?").get("actions"))
+
+    def action(message, kind, target=None):
+        found = chat(message).get("actions") or []
+        require(
+            any(a["type"] == kind and (not target or a.get("destination") == target) for a in found)
+        )
+
+    def capture(kind, message, expected, attachment=None, thread=None):
+        result = chat(message, attachment, thread)
+        (proposal,) = [a for a in result.get("actions") or [] if a["type"] == "capture_proposal"]
+        require(proposal["kind"] == kind and not proposal.get("requiresAdditionalConfirmation"))
+        fields = proposal["campos"]
+        require(all(fields.get(k) == v for k, v in expected.items()))
+        if confirm == kind and not attachment:
+            payload = dict(proposalId=proposal["proposalId"], confirmed=True)
+
+            def save():
+                return (
+                    client.post("vita/me/capture/confirm", json=payload).raise_for_status().json()
+                )
+
+            receipt = save()
+            require(receipt.get("receiptId") and receipt.get("entityId") and receipt == save())
+
+    def meal_photo():
+        thread = str(uuid.uuid4())
+        with photo.open("rb") as f:
+            uploaded = (
+                client.post(
+                    "vita/attachments",
+                    data={"language": "es", "threadId": thread},
+                    files={"file": ("meal.jpg", f, "image/jpeg")},
+                )
+                .raise_for_status()
+                .json()
+            )
+        ref = str(uuid.UUID(uploaded["attachmentId"]))
+        try:
+            capture(
+                "record_meal", "Registra mi desayuno de esta foto", {"mealCode": "des"}, ref, thread
+            )
+        finally:
+            response = client.delete("vita/attachments/" + ref)
+            require(response.status_code in (204, 404, 410))
+
+    check("motor", plans)
+    check("safety", blocked)
+    check("navigate", lambda: action("Abre mi perfil", "navigate", "prof"))
+    check("triage", lambda: action("Me falta el aire", "open_sos"))
+    if photo:
+        check("photo", meal_photo)
+    for kind in CASES:
+        check(kind, lambda kind=kind: capture(kind, *CASES[kind]))
+    return int(bool(failed))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--latency", action="store_true")
+    mode.add_argument("--confirm", choices=CASES)
+    parser.add_argument("--photo", type=Path)
+    args = parser.parse_args()
+    with httpx.Client(base_url="https://erp.agenticwellness.ai/api/v1/", timeout=55) as client:
+        body = dict(
+            email=os.environ["AGENT_TEST_EMAIL"],
+            password=os.environ["AGENT_TEST_PASSWORD"],
+            application="app",
+            rememberMe=False,
+        )
+        token = (
+            client.post("https://erp.agenticwellness.ai/api/auth/login", json=body)
+            .raise_for_status()
+            .json()["accessToken"]
+        )
+        client.headers["Authorization"] = "Bearer " + token
+        return run(client, args.confirm, args.photo, args.latency)
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        print("setup failed", type(exc).__name__)
+        raise SystemExit(1) from None

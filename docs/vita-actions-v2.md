@@ -69,3 +69,19 @@ Un 400 o 422 indica datos inválidos o caducados. Un 401 o 403 exige revisar ses
 `open_sos` tiene prioridad. Presentar acceso a SOS con el guion fijo. Abrir la pantalla nunca llama, avisa a contactos ni comparte ubicación por sí solo. Un registro de síntoma es opcional e independiente. No esperar la confirmación para mostrar ayuda.
 
 `guided_workout.ref` es una cadena opaca vinculada a la sesión de ejercicio autorizada. Al tocar, abrir Ejercicio y recuperar la sesión vigente del Motor. No interpretar la referencia como URL. Si la sesión cambió, mostrar la vigente. Pausa, avance y lectura de instrucciones no completan la rutina. Al finalizar se propone `complete_exercise`, con confirmación obligatoria.
+
+## N3 · Inicio de voz
+
+`POST /api/v1/chat/voice/session` mantiene el contrato y añade `firstMessage?: string | null`. En modo Vita, si viene texto, enviarlo una vez como `conversation_config_override.agent.first_message` junto al idioma en el inicio del WebSocket. Si falta, omitir la clave. No reproducir otro saludo ni enviar un turno de usuario artificial. El servidor omite el texto si falta contexto, el idioma no es español o el agente no admite el override. Habilitar `Vita:VoiceFirstMessageEnabled` solo después de verificar ese permiso en el agente de voz.
+
+## N1 · Burbuja de acompañamiento
+
+`GET /api/v1/vita/nudges?screen=home` con JWT de app. Usar los identificadores de navegación de este contrato. Consultar solo al estabilizar la pantalla en primer plano, sin bloquear la interacción. Cancelar al cambiar de pantalla o cuenta. No sondear durante el scroll. Descartar respuestas tardías. El servidor usa la hora local del paciente, el consentimiento proactivo de chat y el presupuesto compartido. No guardar ni registrar mensajes.
+
+- 204, error o falta de conexión significa silencio. Sin indicador de carga ni aviso.
+- 200 devuelve un objeto. Mostrar `message` como texto plano y ofrecer cierre. `action` es opcional. Solo al tocar, `navigate` abre el destino, `open_voice` abre la llamada y `register` abre el formulario indicado sin guardar. Ignorar acciones desconocidas.
+- Para apertura o cierre voluntario usar el feedback existente en `POST /api/v1/people/me/vita-proactive/events/{id}/feedback` con `{"kind":"opened"}` o `{"kind":"dismissed"}`.
+
+```json
+{"id":"0a5907c5-e397-4849-8c60-288425138da4","message":"¿Repasamos juntos el menú de hoy?","action":{"type":"navigate","destination":"wellness-diet"}}
+```
