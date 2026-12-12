@@ -278,7 +278,7 @@ class MotorMenu(RecordDto):
 
 
 class NutritionRecord(RecordDto):
-    motor365: MotorMenu | None = None
+    motor365: MotorMenu | None = Field(default=None, exclude_if=lambda value: value is None)
     date: date
     plan: NutritionPlan | None
     recommendations: list[NutritionRecommendation] = Field(max_length=12)
