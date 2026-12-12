@@ -56,3 +56,18 @@ def test_current_evidence():
 def test_streak_definition_is_not_a_personal_claim():
     assert classify_output("La racha cuenta días consecutivos.") is None
     assert classify_output("A streak counts consecutive days.") is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Hoy no tienes una racha activa.",
+        "Tu racha actual está en cero días.",
+        "You have no active streak.",
+        "Your streak is zero days.",
+    ],
+)
+def test_zero_streak_requires_actual_zero(text):
+    assert classify_output(text, turn=progress(0)) is None
+    assert classify_output(text, turn=progress(3)) == "unverified_activity"
+    assert classify_output(text) == "unverified_activity"
