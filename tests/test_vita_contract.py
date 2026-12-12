@@ -314,3 +314,93 @@ def test_current_motor_menu_does_not_require_legacy_prescription():
     result = _read_result(record)
     assert result.status == "ok" and result.message is None
     assert "grams" in result.to_tool_json()
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Hola, Vita Sirven. Grandes de estar, por donde empiezo.",
+        "Hola, Vita. ¿Por dónde empiezo hoy?",
+        "¿Por dónde empiezo?",
+        "Where should I start?",
+    ],
+)
+async def test_spoken_start_uses_verified_step(question, backend):
+    install, requests = backend
+    install(
+        envelope(
+            data={"nextStep": {"kind": "complete_checkin", "basis": "pending_motor_checkin"}},
+            actions=[],
+        )
+    )
+    name = f"get_my_{capability_scope(question, unambiguous=True)}"
+    assert name == "get_my_next_step"
+    model = RecordingFakeModel(responses=[AIMessage(content="Hey, I'm Vita.")])
+    graph = build_graph(
+        model=model, tools=[TOOLS_BY_NAME[name]], prepare_tools=[name], checkpointer=MemorySaver()
+    )
+    result = await graph.ainvoke(
+        {"input": question},
+        config={
+            "configurable": {
+                "thread_id": "a::voice",
+                "user_id": "a",
+                "vita_safety": True,
+                "message_channel": "voice",
+                "language": "es",
+            }
+        },
+    )
+    assert len(requests) == 1
+    assert not model.prompts
+    assert ("check in" if question.startswith("Where") else "cerrar el día") in result["messages"][
+        -1
+    ].content
+
+
+@pytest.mark.parametrize(
+    "question, language",
+    [
+        (
+            "¿Qué tengo en el menú del desayuno de hoy? "
+            "Dime los alimentos y las porciones en gramos.",
+            "es",
+        ),
+        ("What are my breakfast foods and portions in grams today?", "en"),
+    ],
+)
+async def test_spoken_breakfast_portions(question, language, backend):
+    from tests.test_motor_delivery import PORTIONS
+
+    install, requests = backend
+    meals = [dict(PORTIONS["meals"][0], id="breakfast")]
+    install(
+        envelope(
+            data={"meals": meals},
+            actions=[],
+            sources=[{"capability": "nutrition", "caseUse": "Motor365"}],
+        )
+    )
+    name = f"get_my_{capability_scope(question, unambiguous=True)}"
+    assert name == "get_my_nutrition"
+    model = RecordingFakeModel(responses=[AIMessage(content="Hey, I'm Vita.")])
+    graph = build_graph(
+        model=model, tools=[TOOLS_BY_NAME[name]], prepare_tools=[name], checkpointer=MemorySaver()
+    )
+    result = await graph.ainvoke(
+        {"input": question},
+        config={
+            "configurable": {
+                "thread_id": "a::voice",
+                "user_id": "a",
+                "vita_safety": True,
+                "message_channel": "voice",
+                "language": language,
+            }
+        },
+    )
+    assert len(requests) == 1
+    assert not model.prompts
+    spoken = result["messages"][-1].content
+    assert "175 g" in spoken and "70 g" in spoken
+    assert ("Greek yogurt" if language == "en" else "Yogur griego natural") in spoken

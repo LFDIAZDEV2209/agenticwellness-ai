@@ -98,3 +98,16 @@ async def test_asr_amendment_replaces_only_its_provisional_turn_and_evidence():
     prompt = " ".join(str(m.content) for m in model.prompts[0])
     assert "STALE_DRAFT_EVIDENCE" not in prompt and "UNHEARD_DRAFT_ANSWER" not in prompt
     assert "Prior complete answer" in prompt
+
+
+def test_voice_does_not_repeat_greeting_or_switch_on_noise():
+    from app.voice.answers import direct_answer
+    from app.voice.language import spoken_language
+
+    assert spoken_language("I.") is None
+    assert spoken_language("What is my next step?") == "en"
+    assert (
+        direct_answer("Hey, I'm Vita. What can I help you with today?", "es")
+        == "¿Puedes repetir la pregunta?"
+    )
+    assert direct_answer("¡Hola! Tu rutina es Movilidad.", "es") == "Tu rutina es Movilidad."

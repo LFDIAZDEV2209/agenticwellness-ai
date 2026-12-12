@@ -1,6 +1,7 @@
 """Puente mínimo de la tool de idioma del proveedor; nunca ejecuta tools de datos."""
 
 import json
+import re
 from typing import Any
 
 from app.graph.language import detect_turn_language
@@ -10,12 +11,21 @@ def latest_user_index(messages) -> int:
     return max((i for i, message in enumerate(messages) if message.role == "user"), default=-1)
 
 
+def spoken_language(text: str):
+    # Un único marcador («I», «my», «is») puede ser ruido de transcripción.
+    if re.search(r"\b(?:speak|respond|answer|habla\w*|responde\w*)\b", text, re.I):
+        return detect_turn_language({"input": text})
+    if len(re.findall(r"[^\W\d_]+", text)) < 3:
+        return None
+    return detect_turn_language({"input": text})
+
+
 def conversation_language(messages, initial: str) -> str:
     """Las intervenciones claras conservan idioma para respuestas breves/neutras."""
     current = initial
     for message in messages:
         if message.role == "user":
-            current = detect_turn_language({"input": message.content or ""}) or current
+            current = spoken_language(message.content or "") or current
     return current
 
 
@@ -49,7 +59,7 @@ def language_switch(messages, tools: list[dict[str, Any]], initial: str) -> str 
     index = latest_user_index(messages)
     if index < 0:
         return None
-    language = detect_turn_language({"input": messages[index].content or ""})
+    language = spoken_language(messages[index].content or "")
     return language if language and language != current else None
 
 
