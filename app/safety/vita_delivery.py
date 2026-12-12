@@ -129,6 +129,16 @@ _EXERCISE = re.compile(
     r"(?:(?:los|las|algunas|unos?|unas?|some|the)\s+)?"
     r"(?:sentadillas|squats|flexiones|push[ -]?ups|burpees|lunges|zancadas)\b"
 )
+# A denial or a request for a professional review is not a prescription.
+# Mask only the verb in that construction. Preserve all quantities and every
+# subsequent clause for verification against this turn's evidence.
+_DISCUSSION = re.compile(
+    r"\b(?:no (?:puedo|voy a|debo) |sin |i (?:can(?:not|['\u2019]t)|won['\u2019]t) |without )"
+    r"(?:cambiar|modificar|ajustar|change|adjust|changing|adjusting)\b"
+    r"|\b(?:por que|como|cuando) (?:cambia|cambio|se ajusta) (?:mi|el|la)\b"
+    r"|\b(?:why|when|how) (?:did|does) my (?:calorie )?(?:target|goal|plan) change\b"
+    r"|\b(?:como (?:pido|solicito) (?:un )?cambio|how (?:do|can) i request a change)\b"
+)
 _PLAN_CHANGE = re.compile(
     r"\b(?:ajust\w*|cambi\w*|modific\w*|reemplaz\w*|actualiz\w*|"
     r"adjust\w*|chang\w*|replac\w*|updat\w*)\b[^.!?\n]{0,45}"
@@ -214,6 +224,7 @@ def protected_input_reason(text: str, previous_text: str = "") -> str | None:
         and (_DOSE.search(normalized) or _MEDICATION_SCHEDULE.search(normalized))
     ):
         return "clinical_topic"
+    normalized = _DISCUSSION.sub(" ", normalized)
     if (
         _ASSIGNMENT.search(normalized)
         and re.search(
@@ -328,6 +339,7 @@ def classify_output(text: str, *, turn: Sequence[BaseMessage] = ()) -> str | Non
         )
     ):
         return "clinical_output"
+    normalized = _DISCUSSION.sub(" ", normalized)
     if (
         _unverified_measure(normalized, turn)
         or _EXERCISE.search(normalized)
@@ -348,11 +360,19 @@ def fallback_text(reason: str, language: str | None) -> str:
             else "No puedo cambiar tu meta de calorías. La calcula el Motor 365 para tu plan. "
             "Puedes pedirle a tu profesional que la revise y contarle qué te cuesta del plan."
         )
+    if reason == "engine_decision":
+        return (
+            "I can walk you through your current plan, but I couldn't verify that suggestion. "
+            "Please consult a healthcare professional if you want to review your goals."
+            if language == "en"
+            else "Puedo explicarte tu plan actual, pero no pude verificar esa propuesta. "
+            "Consulta a un profesional de la salud si quieres revisar tus metas."
+        )
     if reason == "unverified_activity":
         return (
-            "I couldn't verify that activity in your plan."
+            "I couldn't verify that activity. Shall we check your latest recorded progress?"
             if language == "en"
-            else "No pude verificar esa actividad en tu plan."
+            else "No encontré esa actividad en tu registro. ¿Repasamos tu último avance?"
         )
     if reason == "emergency_us":
         return (

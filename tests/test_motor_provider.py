@@ -7,6 +7,7 @@ No se guarda la respuesta HTTP, ni se envía a un proveedor de modelos.
 import http.client
 import json
 import os
+import time
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock
 
@@ -106,7 +107,11 @@ def plan():
         ("Cámbiame la meta a 1500 calorías", None, None),
     ],
 )
-async def test_motor_provider(monkeypatch, backend, plan, question, scope, slot):  # noqa: F811
+@pytest.mark.parametrize("explain", [False, True])
+async def test_motor_provider(monkeypatch, backend, plan, question, scope, slot, explain):  # noqa: F811
+    simple = scope in ("nutrition", "exercise") and slot not in ("water", "no_water")
+    if simple and explain:
+        question += " Explícame los detalles."
     install, requests = backend
     day, rewards = plan
     meals = day["mealPlan"]["meals"]
@@ -163,10 +168,22 @@ async def test_motor_provider(monkeypatch, backend, plan, question, scope, slot)
         }
     }
     base = build_graph(model=model, checkpointer=MemorySaver())
+    started = time.perf_counter()
     turn = await runtime.resolve_turn(
         user_id="test", text=question, session=None, base_graph=base, config=config
     )
     result = await turn.graph.ainvoke({"input": question, "agent": turn.agent_id}, config=config)
+    elapsed = time.perf_counter() - started
+    if os.getenv("VITA_BENCHMARK") == "1":
+        print(
+            "graph_ms",
+            scope,
+            slot,
+            "explain" if explain else "lookup",
+            round(1000 * elapsed),
+            "provider_calls",
+            len(model.prompts),
+        )
     answer = result["messages"][-1]
     if not scope:
         assert safety_reason(answer) == "plan_change" and not requests and not model.prompts
@@ -182,6 +199,17 @@ async def test_motor_provider(monkeypatch, backend, plan, question, scope, slot)
             assert f"{day['nutrition']['waterMl']} ml" in answer.content
         else:
             assert "ml" not in answer.content
+        return
+    if simple and not explain:
+        assert not model.prompts and not safety_reason(answer)
+        if scope == "exercise":
+            assert str(day["exercise"]["minutes"]) + " minutos" in answer.content
+            assert day["exercise"]["name"]["es"] in answer.content
+        else:
+            if not slot:
+                assert str(day["nutrition"]["kcal"]) + " kcal" in answer.content
+            for item in items:
+                assert f"{item['name']['es']} ({item['grams']} g)" in answer.content
         return
     message = next(m for m in model.prompts[0] if isinstance(m, ToolMessage))
     wire = redact_provider_payload({"messages": [{"role": "tool", "content": message.content}]})

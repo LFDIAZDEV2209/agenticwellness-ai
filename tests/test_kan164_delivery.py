@@ -47,6 +47,9 @@ async def test_protected_chat_delivers_fallback_and_audits(monkeypatch, message,
     assert "1500 kcal" not in response.text
     assert "SYNTHETIC PROVIDER DETAIL" not in response.text
     trace = audit.await_args.args[0]
+    if stream:
+        assert response.text.count("event: message") == 1
+        assert 0 <= trace.to_log()["first_token_ms"] <= trace.latency_ms
     assert trace.error_code == reason
     assert "50 mg" not in str(trace.to_log())
     if reason in {"clinical_output", "engine_decision"}:

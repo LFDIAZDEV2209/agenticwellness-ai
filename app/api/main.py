@@ -17,6 +17,7 @@ from app.api.routes import (
     ingest,
     internal,
     lab_exam,
+    nudges,
     nutrition_draft,
     patient_summary,
     proactive,
@@ -104,6 +105,7 @@ def create_app() -> FastAPI:
     # Endpoints internos (backend → AI Service); van fuera del prefix público.
     app.include_router(internal.router)
     app.include_router(proactive.router)
+    app.include_router(nudges.router)
     app.include_router(lab_exam.router)
     app.include_router(voice.router)
     app.include_router(vita_documents.router)

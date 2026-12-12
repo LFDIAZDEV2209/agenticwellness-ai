@@ -238,6 +238,7 @@ async def completion(
     )
     collector = (
         TurnTraceCollector(
+            request_started=request_started,
             thread_id=config["configurable"]["thread_id"],
             channel="voice",
             patient_id=record.patient_id or record.user_id,
@@ -442,9 +443,9 @@ async def completion(
                     allow_standalone=True,
                 )
                 if text:
-                    if first_token_ms is None:
-                        first_token_ms = int((time.perf_counter() - started) * 1000)
                     await voice_store.check_current(admission)
+                    first_token_ms = int((time.perf_counter() - started) * 1000)
+                    collector.first_token_ms = first_token_ms
                     text_chars += len(text)
                     yield _chunk(admission.response_message_id, text)
                 if not await voice_store.finish_admission(admission, "completed"):
