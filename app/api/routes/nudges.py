@@ -123,6 +123,15 @@ async def nudge(data: Signals, graph=Depends(get_graph)) -> dict:
             draft = await model.with_structured_output(Invitation).ainvoke(
                 [SystemMessage(content=_PROMPT), HumanMessage(content=json.dumps(facts))]
             )
+            # The latest turn may already have answered this invitation.
+            # A model suggestion cannot override that suppression.
+            if draft.topic in {
+                "nutrition": {"menu", "water"},
+                "exercise": {"exercise"},
+                "next_step": {"checkin"},
+                "progress": {"celebrate"},
+            }.get(facts["last_topic"], ()):
+                return {}
             return deliver(data, draft)
     except Exception:
         return {}

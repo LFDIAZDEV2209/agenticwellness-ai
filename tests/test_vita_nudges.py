@@ -73,3 +73,27 @@ async def test_nudge_uses_only_owner_topic_and_structured_signals(monkeypatch):
 @pytest.mark.parametrize("screen", ["home", "wellness-diet", "exercise", "protocol", "profile"])
 def test_shell_modules_after_gateway_mapping(screen):
     assert facts(screen=screen).screen == screen
+
+
+@pytest.mark.parametrize(
+    ("last", "topic"),
+    [
+        ("¿Qué tengo en mi desayuno?", "menu"),
+        ("What is my workout today?", "exercise"),
+        ("¿Qué me falta hoy?", "checkin"),
+        ("¿Cómo va mi progreso?", "celebrate"),
+    ],
+)
+async def test_previous_topic_is_suppressed_even_if_model_repeats_it(monkeypatch, last, topic):
+    graph = AsyncMock()
+    graph.aget_state.return_value = SimpleNamespace(
+        values={"messages": [HumanMessage(content=last)]}
+    )
+    model = MagicMock()
+    draft = nudges.Invitation(topic=topic, message="¿Lo vemos?")
+    model.with_structured_output.return_value.ainvoke = AsyncMock(return_value=draft)
+    monkeypatch.setattr(nudges, "get_chat_model", lambda **kw: model)
+    data = facts(steps=["diet"])
+    assert nudges.deliver(data, draft)
+    assert await nudges.nudge(data, graph) == {}
+    model.with_structured_output.return_value.ainvoke.assert_awaited_once()
