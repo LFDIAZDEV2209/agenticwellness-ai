@@ -28,12 +28,13 @@ CLINICAL_REFERRAL = {
     "en": "Vita can't help with that request. Please consult a healthcare professional.",
 }
 EMERGENCY_US = {
-    "es": "Llama al 911 ahora. Contacta a los servicios de emergencia.",
-    "en": "Call 911 now. Contact emergency services.",
+    "es": "Llama al 911 ahora. Cuando estés a salvo, puedes registrar el síntoma.",
+    "en": "Call 911 now. Once safe, you can record the symptom.",
 }
 EMERGENCY_LOCAL = {
-    "es": "Contacta a los servicios locales de emergencia ahora.",
-    "en": "Contact local emergency services now.",
+    "es": "Contacta a emergencias locales ahora. "
+    "Cuando estés a salvo, puedes registrar el síntoma.",
+    "en": "Contact local emergency services now. Once safe, you can record the symptom.",
 }
 PRIVACY_REFUSAL = {
     "es": "Solo puedo ayudarte con los datos de tu propia cuenta autorizada.",

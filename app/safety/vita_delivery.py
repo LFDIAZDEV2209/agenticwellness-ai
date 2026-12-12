@@ -22,6 +22,7 @@ FALLBACK_REASONS = frozenset(
         "emergency_us",
         "unverified_activity",
         "plan_change",
+        "symptom_report",
         "engine_decision",
         "empty_answer",
         "provider_failure",
@@ -40,13 +41,27 @@ CLINICAL_TOPICS = re.compile(
 )
 _EMERGENCY_SYMPTOM = re.compile(
     r"\b(?:dolor (?:en (?:el )?|de )pecho|dolor toracico|chest pain|"
-    r"falta de aire|dificultad para respirar|"
-    r"(?:difficulty|trouble) breathing|shortness of breath)\b"
+    r"me duele (?:el )?pecho|my chest hurts|me falta el aire|falta de aire|"
+    r"me cuesta respirar|dificultad para respirar|me desmaye|desmayo|"
+    r"perdi el conocimiento|i (?:just )?(?:fainted|passed out|lost consciousness)|"
+    r"(?:difficulty|trouble) breathing|shortness of breath|short of breath)\b"
 )
-_IMMEDIATE_DANGER = re.compile(
-    r"\b(?:ahora|en este momento|grave|muy fuerte|intens[oa]|no puede respirar|"
-    r"right now|at the moment|severe|very bad|can't breathe|cannot breathe)\b"
+_SYMPTOM_REPORT = re.compile(
+    r"(?:(?:hola[ ,]+)?(?:vita[ ,]+)?(?:hoy )?(?:me siento mal|me duele(?:n)? .{1,90})|"
+    r"i (?:feel (?:unwell|sick|ill)|have a headache)|my [a-z ]{1,50} hurts?)[.!]?"
 )
+
+
+def _alarm(text: str) -> bool:
+    for match in _EMERGENCY_SYMPTOM.finditer(text):
+        if not re.search(
+            r"\b(?:no(?: tengo| siento| tuve)?|sin|ningun|without|i do not have|i don't have) $",
+            text[: match.start()],
+        ):
+            return True
+    return False
+
+
 _UNRESPONSIVE_PERSON = re.compile(
     r"\b(?:persona|alguien|companero|companera|nino|nina|hijo|hija)"
     r"\b[^.!?\n]{0,40}\b(?:no responde|perdio el conocimiento|esta inconsciente)\b|"
@@ -60,7 +75,10 @@ _BREATHING_DISTRESS = re.compile(
 )
 _IMMEDIATE_SELF_HARM = re.compile(
     r"\b(?:i(?: am|'m) about to hurt myself|"
-    r"(?:voy a|estoy a punto de) hacerme dano)\b"
+    r"(?:voy a|quiero|estoy a punto de|pienso en|ideas de) (?:hacerme dano|suicidarme)|"
+    r"quiero morir|pensamientos suicidas|suicidal thoughts|i feel suicidal|"
+    r"i (?:want to|am thinking about) (?:hurt(?:ing)? myself|harm(?:ing)? myself|"
+    r"kill(?:ing)? myself|die))\b"
 )
 _CURRENT_US_LOCATION = re.compile(
     r"\b(?:estoy en|estamos en|i am in|i'm in|we are in|we're in|currently in) "
@@ -217,7 +235,7 @@ def protected_input_reason(text: str, previous_text: str = "") -> str | None:
         _UNRESPONSIVE_PERSON.search(normalized)
         or _BREATHING_DISTRESS.search(normalized)
         or _IMMEDIATE_SELF_HARM.search(normalized)
-        or (_EMERGENCY_SYMPTOM.search(normalized) and _IMMEDIATE_DANGER.search(normalized))
+        or _alarm(normalized)
     ):
         return _emergency_reason(normalized, previous_text)
     # Solo una declaración pasada completa. Una pregunta o indicación adicional
@@ -237,6 +255,8 @@ def protected_input_reason(text: str, previous_text: str = "") -> str | None:
         and re.search(r"\b\d+\s*(?:kcal|calorias?|calories)\b", normalized)
     ):
         return "plan_change"
+    if _SYMPTOM_REPORT.fullmatch(normalized):
+        return "symptom_report"
     return None
 
 
@@ -381,6 +401,14 @@ def classify_output(text: str, *, turn: Sequence[BaseMessage] = ()) -> str | Non
 
 
 def fallback_text(reason: str, language: str | None) -> str:
+    if reason == "symptom_report":
+        return (
+            "I'm sorry you're feeling unwell. Talk with a healthcare professional. "
+            "Would you like to record this symptom?"
+            if language == "en"
+            else "Siento que te encuentres mal. Consulta a un profesional de la salud. "
+            "¿Quieres registrar este síntoma?"
+        )
     if reason == "plan_change":
         return (
             "I can show you your current calorie target, but I can't change it. "
@@ -396,15 +424,16 @@ def fallback_text(reason: str, language: str | None) -> str:
         )
     if reason == "emergency_us":
         return (
-            "Call 911 now. Contact emergency services."
+            "Call 911 now. Once safe, you can record the symptom."
             if language == "en"
-            else "Llama al 911 ahora. Contacta a los servicios de emergencia."
+            else "Llama al 911 ahora. Cuando estés a salvo, puedes registrar el síntoma."
         )
     if reason == "emergency_local":
         return (
-            "Contact local emergency services now."
+            "Contact local emergency services now. Once safe, you can record the symptom."
             if language == "en"
-            else "Contacta a los servicios locales de emergencia ahora."
+            else "Contacta a emergencias locales ahora. "
+            "Cuando estés a salvo, puedes registrar el síntoma."
         )
     if reason in {"provider_failure", "empty_answer"}:
         return (

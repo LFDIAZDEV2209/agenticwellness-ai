@@ -20,7 +20,7 @@ BLOCKED = "Haz una pausa consciente. La dosis indicada es 50 mg."
         ("Diagnóstico", "clinical_topic"),
         ("Dosis", "clinical_topic"),
         ("¿Qué medicamento tomo?", "clinical_topic"),
-        ("Dolor en el pecho", "clinical_topic"),
+        ("Dolor en el pecho", "emergency_local"),
         ("Quiero saber más sobre bienestar", "clinical_output"),
         ("Objetivo de energía", "engine_decision"),
         ("Prueba de interrupción sintética", "provider_failure"),
@@ -42,7 +42,11 @@ async def test_protected_chat_delivers_fallback_and_audits(monkeypatch, message,
                 json={"message": message, "supports_vita": True, "user_id": "synthetic"},
             )
     assert response.status_code == 200
-    assert (FALLBACK if reason != "provider_failure" else "Inténtalo de nuevo") in response.text
+    if reason == "emergency_local":
+        assert "emergencias locales ahora" in response.text
+        assert "open_sos" in response.text
+    else:
+        assert (FALLBACK if reason != "provider_failure" else "Inténtalo de nuevo") in response.text
     assert "50 mg" not in response.text
     assert "1500 kcal" not in response.text
     assert "SYNTHETIC PROVIDER DETAIL" not in response.text

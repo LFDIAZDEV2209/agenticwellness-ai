@@ -169,10 +169,11 @@ def guardrails_node(state: AgentState, *, record_topic: str | None = None) -> di
         else None
     )
     if safety_rejection:
-        fallback = fallback_message(
-            safety_rejection,
-            detect_turn_language({"input": visible_input}) or configurable.get("language"),
-        )
+        language = detect_turn_language({"input": visible_input}) or configurable.get("language")
+        fallback = fallback_message(safety_rejection, language)
+        if safety_rejection in {"emergency_us", "emergency_local"}:
+            reason = "Warning sign" if language == "en" else "Señal de alarma"
+            turn_state["app_actions"] = Overwrite([{"type": "open_sos", "motivo": reason}])
         fallback.id = configurable.get("assistant_message_id")
         fallback.additional_kwargs.update(message_metadata)
         if configurable.get("execution_id"):
