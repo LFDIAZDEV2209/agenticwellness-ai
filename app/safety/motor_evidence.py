@@ -225,6 +225,7 @@ def _reads(turn: Sequence[BaseMessage], *, captures=False):
                 if name == message.name and name in {
                     "record_meal",
                     "complete_exercise",
+                    "close_day",
                     "confirm_capture",
                 }:
                     reads.append((name, message))
@@ -254,3 +255,18 @@ def motor_values(turn: Sequence[BaseMessage], *, captures=False) -> set[tuple[st
             ):
                 values.add((unit, number))
     return values
+
+
+def pending_day_summary(text, turn):
+    """A declaration is evidence only for the exact unsigned summary awaiting confirmation."""
+    from app.vita.actions import capture_confirmation
+    from app.vita.routing import normalize
+
+    reads = _reads(turn, captures=True)
+    if not reads or reads[-1][0] != "close_day" or reads[-1][1] is not turn[-1]:
+        return False
+    return any(
+        text == normalize(summary)
+        for language in ("es", "en")
+        if (summary := capture_confirmation(turn, language))
+    )

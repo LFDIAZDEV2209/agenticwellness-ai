@@ -3,7 +3,7 @@
 import re
 from decimal import Decimal
 
-from app.safety.motor_evidence import current_motor_read, motor_values
+from app.safety.motor_evidence import current_motor_read, motor_values, pending_day_summary
 from app.vita.routing import normalize
 
 _ACTIVITY = re.compile(
@@ -40,7 +40,7 @@ def _unverified_progress(text, turn):
         claims.extend(("day", number) for number in _DAY.findall(text))
     if re.search(r"\b(?:adherencia|cumplimiento|adherence|compliance)\b", text):
         claims.extend(("adherence", number.replace(",", ".")) for number in _PERCENT.findall(text))
-    if not claims:
+    if not claims or pending_day_summary(text, turn):
         return False
     values = motor_values(turn)
     return any((key, Decimal(number)) not in values for key, number in claims)

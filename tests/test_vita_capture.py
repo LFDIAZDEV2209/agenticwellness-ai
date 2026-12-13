@@ -799,11 +799,24 @@ async def test_close_day_requires_explicit_report_and_confirmation(backend, text
 
     server["propose"] = propose
     graph, _ = capture_graph(call("close_day", arguments, "p"), AIMessage(content="¿Confirmas?"))
-    state = await graph.ainvoke({"input": text}, config=config("text", vita_safety=True))
+    lang = "en" if text.startswith("Close") else "es"
+    state = await graph.ainvoke(
+        {"input": text}, config=config("text", vita_safety=True, language=lang)
+    )
     assert len(requests) == 1 and bodies(requests, "propose")
-    (action,) = _public_actions(state, "es")
+    (action,) = _public_actions(state, lang)
     assert action["kind"] == "close_day"
     assert closure.items() <= action["campos"].items()
+    from app.safety.vita_delivery import classify_output
+
+    answer = state["messages"][-1].content
+    turn = state["messages"][:-1]
+    assert ("Can you confirm" if lang == "en" else "¿Confirmas") in answer
+    assert "90%" in answer and "4/5" in answer and "0/10" in answer
+    assert classify_output(answer.replace("90%", "95%"), turn=turn) == "unverified_activity"
+    assert classify_output(answer, turn=turn[-1:]) == "unverified_activity"
+    assert classify_output("Tu adherencia es 90%.", turn=turn) == "unverified_activity"
+    assert not bodies(requests, "confirm")
 
 
 @pytest.mark.parametrize(

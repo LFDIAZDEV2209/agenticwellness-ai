@@ -1,6 +1,7 @@
 """Acciones móviles. Nunca exponer identidad de paciente o argumentos arbitrarios."""
 
 import json
+from decimal import Decimal
 
 from langchain_core.messages import ToolMessage
 
@@ -154,6 +155,45 @@ _MEALS = {
 }
 
 
+def _day_confirmation(fields, language):
+    symptoms = fields.get("symptoms")
+    labels = {
+        "mareo": "dizziness",
+        "hambre": "hunger",
+        "fatiga": "fatigue",
+        "insomnio": "insomnia",
+        "nauseas": "nausea",
+    }
+    if not isinstance(symptoms, list) or any(
+        not isinstance(value, str) or value not in labels for value in symptoms
+    ):
+        return None
+    if any(
+        type(fields.get(k)) not in (int, float)
+        for k in ("adherence", "sleepHours", "energy", "pain")
+    ):
+        return None
+    exercise = fields.get("completedExercise")
+    if type(exercise) is not bool or not 0 <= fields["adherence"] <= 1:
+        return None
+    percent = format((Decimal(str(fields["adherence"])) * 100).normalize(), "f")
+    sleep, energy, pain = fields["sleepHours"], fields["energy"], fields["pain"]
+    if language == "en":
+        symptoms_text = ", ".join(labels[x] for x in symptoms) or "none"
+        return (
+            f"You reported {percent}% adherence, {sleep} h of sleep, energy {energy}/5 "
+            f"and pain {pain}/10. You answered '{'yes' if exercise else 'no'}' for exercise. "
+            f"You listed {symptoms_text} under symptoms. "
+            "Can you confirm closing today with this report?"
+        )
+    symptoms_text = ", ".join(symptoms).replace("nauseas", "náuseas") or "ninguno"
+    return (
+        f"Indicaste una adherencia del {percent}%, {sleep} h de sueño, energía {energy}/5 "
+        f"y dolor {pain}/10. En ejercicio indicaste «{'sí' if exercise else 'no'}». "
+        f"En síntomas indicaste «{symptoms_text}». ¿Confirmas el cierre de hoy con estos datos?"
+    )
+
+
 def capture_confirmation(turn, language):
     """Summarize one pending proposal, never a saved record or a plan target."""
     actions = proposal_actions(turn, language)
@@ -163,6 +203,8 @@ def capture_confirmation(turn, language):
     if action["kind"] != turn[-1].name:
         return None
     fields = action["campos"]
+    if action["kind"] == "close_day":
+        return _day_confirmation(fields, language)
     if action["kind"] == "record_meal":
         meal = _MEALS.get(fields.get("mealCode"))
         kcal = fields.get("calories")
