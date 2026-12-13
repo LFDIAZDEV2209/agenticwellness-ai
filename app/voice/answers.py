@@ -6,7 +6,7 @@ from langchain_core.messages import ToolMessage
 from pydantic import ValidationError
 
 from app.vita.contracts import ContextEnvelope, NextStepData
-from app.vita.routing import capability_scope
+from app.vita.routing import capability_scope, normalize
 
 _STEPS = {
     "log_medication": (
@@ -66,12 +66,14 @@ _OPENING = re.compile(
     r"^(?:(?:¡?hola|hi|hey|hello)\b(?:[, !.]+(?:soy|i['\u2019]m|i am) vita\b)?|"
     r"ya verifico|d[eé]jame revisar|"
     r"estoy aqu[ií] (?:si necesitas ayuda|cuando quieras escribir tu pregunta))"
-    r"[!.,…\s]+",
+    r"(?:[!.,…\s]+|$)",
     re.I,
 )
 
 
-def direct_answer(text: str, language: str | None) -> str:
+def direct_answer(
+    text: str, language: str | None, *, utterance: str = "", greeted: bool = False
+) -> str:
     answer = text.strip()
     for _ in range(2):
         answer = _OPENING.sub("", answer)
@@ -85,4 +87,18 @@ def direct_answer(text: str, language: str | None) -> str:
         re.I,
     ):
         return answer
+    # Only a standalone greeting has no unanswered question. Never discard a
+    # substantive answer or replay the provider's welcome in a live session.
+    if re.fullmatch(
+        r"(?:hola|buenos dias|buenas tardes|buenas noches|hello|hi|hey|good morning|good evening)"
+        r"(?:[,! ]+vita)?",
+        normalize(utterance).strip(" ¡!¿?.,"),
+    ):
+        if greeted:
+            return (
+                "What would you like to do today?"
+                if language == "en"
+                else "¿Qué te gustaría hacer hoy?"
+            )
+        return "Hello." if language == "en" else "Hola."
     return "Could you repeat the question?" if language == "en" else "¿Puedes repetir la pregunta?"

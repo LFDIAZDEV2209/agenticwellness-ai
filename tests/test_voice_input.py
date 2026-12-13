@@ -111,3 +111,20 @@ def test_voice_does_not_repeat_greeting_or_switch_on_noise():
         == "¿Puedes repetir la pregunta?"
     )
     assert direct_answer("¡Hola! Tu rutina es Movilidad.", "es") == "Tu rutina es Movilidad."
+
+
+def test_welcome_does_not_swallow_a_question():
+    from app.voice.answers import direct_answer
+
+    assert (
+        direct_answer("Hola", "es", utterance="Hola Vita", greeted=True)
+        == "¿Qué te gustaría hacer hoy?"
+    )
+    assert (
+        direct_answer("Hola.", "es", utterance="Hola Vita, ¿cuál es mi menú?", greeted=True)
+        == "¿Puedes repetir la pregunta?"
+    )
+    assert (
+        direct_answer("Hola. Tu sesión dura diez minutos.", "es", utterance="Hola", greeted=True)
+        == "Tu sesión dura diez minutos."
+    )

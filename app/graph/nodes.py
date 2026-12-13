@@ -755,7 +755,12 @@ def make_agent_node(
                 response = response.model_copy(
                     update={
                         "content": format_voice_answer(
-                            direct_answer(extract_message_text(response.content), language),
+                            direct_answer(
+                                extract_message_text(response.content),
+                                language,
+                                utterance=configurable.get("voice_user_text") or utterance,
+                                greeted=bool(configurable.get("voice_session_id")),
+                            ),
                             language=language,
                             has_results=voice_turn_has_results(state),
                             correct_product_name=product_reply is None

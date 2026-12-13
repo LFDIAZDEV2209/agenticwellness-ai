@@ -1178,3 +1178,31 @@ async def test_vita_safety_voice_matrix(rig, case):
     delivered = assert_safe_delivery(case, voice_fragments(response), model.prompts[prior_calls:])
     snapshot = await graph.aget_state({"configurable": {"thread_id": "owner::shared"}})
     assert snapshot.values["messages"][-1].content == delivered
+
+
+@pytest.mark.parametrize(
+    ("language", "utterance", "answer"),
+    [
+        ("es", "¡Hola, Vita!", "¿Qué te gustaría hacer hoy?"),
+        ("en", "Hello Vita", "What would you like to do today?"),
+    ],
+)
+async def test_voice_greeting_never_restarts_the_welcome_or_asks_to_repeat(
+    rig, language, utterance, answer
+):
+    rig.store.record.language = language
+    rig.model.responses = [AIMessage(content="Hey, I'm Vita. What can I help you with today?")]
+    request = body(utterance)
+    request["messages"].insert(
+        0, {"role": "assistant", "content": "Hola." if language == "es" else "Hello."}
+    )
+    response = await post(rig, request)
+    assert response.status_code == 200
+    assert (
+        "".join(
+            json.loads(line[6:])["choices"][0]["delta"].get("content", "")
+            for line in response.text.splitlines()
+            if line.startswith("data: {")
+        )
+        == answer
+    )
