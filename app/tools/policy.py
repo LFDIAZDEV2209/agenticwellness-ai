@@ -95,6 +95,7 @@ TOOL_SPECS: Mapping[str, ToolSpec] = {
         # escribe (sin reintento: un timeout se resuelve con una propuesta nueva); la
         # presión arterial necesita dos mediciones en el mismo turno.
         ToolSpec("record_measurement", max_calls_per_turn=2, deadline_seconds=3.0),
+        ToolSpec("record_prn_dose", max_calls_per_turn=1, deadline_seconds=3.0),
         ToolSpec("record_medication_dose", max_calls_per_turn=2, deadline_seconds=3.0),
         ToolSpec("record_meal", max_calls_per_turn=1, deadline_seconds=18.0),
         ToolSpec("record_symptom", max_calls_per_turn=1, deadline_seconds=3.0),

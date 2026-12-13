@@ -644,7 +644,14 @@ def make_agent_node(
             and channel in {"text", "voice"}
             and turn
             and isinstance(turn[-1], ToolMessage)
-            and turn[-1].name in {"complete_exercise", "record_meal", "close_day"}
+            and turn[-1].name
+            in {
+                "complete_exercise",
+                "record_meal",
+                "close_day",
+                "record_prn_dose",
+                "confirm_capture",
+            }
         ):
             product_reply = product_reply or capture_confirmation(turn, language)
         workout = None

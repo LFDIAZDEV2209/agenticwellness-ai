@@ -28,6 +28,7 @@ from app.vita.capture import (
     MEAL_TOOL,
     MEASUREMENT_TOOL,
     MEDICATION_TOOL,
+    PRN_TOOL,
     SNOOZE_TOOL,
     STEP_TOOL,
     SYMPTOM_TOOL,
@@ -40,6 +41,7 @@ from app.vita.capture import (
     MealArguments,
     MeasurementArguments,
     MedicationDoseArguments,
+    PrnArguments,
     ProtocolStepArguments,
     SnoozeArguments,
     SymptomArguments,
@@ -135,6 +137,8 @@ async def _propose(
         return _failure("vita_capture_unavailable")
     unusual = bool(response.get("requiresAdditionalConfirmation"))
     data = response.get("data")
+    if name == PRN_TOOL and isinstance(data, dict):
+        data = {k: data[k] for k in ("tool", "prnName", "observedAt") if k in data}
     # Food labels are for the confirmation card. Keep free text from photo
     # recognition out of both the proposal and confirmation model prompts.
     meal_fields = {}
@@ -292,6 +296,26 @@ async def record_symptom(
     return await _propose(
         SYMPTOM_TOOL, SymptomArguments, {"symptom": symptom, "severity": severity}
     )
+
+
+@tool(PRN_TOOL, response_format="content_and_artifact")
+async def record_prn_dose(name: str, state: Annotated[dict, InjectedState]) -> ToolResult:
+    """Propón una toma a demanda ya realizada ahora. Usa el nombre literal que declaró
+    el paciente. No sugieras medicamentos, cantidades ni horarios. Reported PRN intake only.
+    """
+    from app.vita.routing import normalize
+
+    text = normalize(confirmation_text(state, get_config().get("configurable", {})))
+    label = re.escape(normalize(name.strip()))
+    if not label or not re.fullmatch(
+        rf"(?:(?:registra|anota|record|log) (?:que )?)?"
+        rf"(?:(?:ya )?(?:me )?tome (?:mi )?{label} (?:a demanda|prn)|"
+        rf"(?:ya )?(?:me )?tome (?:mi )?(?:medicamento )?(?:a demanda|prn) {label}|"
+        rf"i (?:just )?took (?:my )?(?:prn {label}|{label} as needed))[.!]?",
+        text.strip(),
+    ):
+        return _failure("prn_explicit_report_required")
+    return await _propose(PRN_TOOL, PrnArguments, {"name": name.strip()})
 
 
 @tool(SNOOZE_TOOL, response_format="content_and_artifact")
@@ -501,6 +525,7 @@ async def confirm_capture(
 VITA_CAPTURE_TOOLS: tuple[BaseTool, ...] = (
     record_measurement,
     record_medication_dose,
+    record_prn_dose,
     record_meal,
     snooze_dose,
     record_symptom,

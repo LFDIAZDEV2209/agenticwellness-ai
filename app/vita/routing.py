@@ -394,6 +394,7 @@ def capture_query(text: str) -> bool:
     domain = (
         r"\b(peso|pese|weight|weigh|presion|tension|blood pressure|pulso|frecuencia cardiaca|"
         r"heart rate|saturacion|oxigeno|oxygen|temperatura|temperature|fiebre|fever|"
+        r"prn|a demanda|as needed|"
         r"medicamentos?|medicinas?|pastillas?|dosis|toma|pill|pills|meds|medications?|doses?|"
         r"desayuno|almuerzo|merienda|cena|comida|breakfast|lunch|snack|dinner|meal|"
         r"ejercicio|rutina|entrenamiento|exercise|workout|protocolo|protocol|cofre|chest|vitals|"

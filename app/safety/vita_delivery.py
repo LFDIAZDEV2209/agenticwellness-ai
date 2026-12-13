@@ -190,6 +190,7 @@ VITA_TOOL_ALLOWLIST = frozenset(
         "read_my_document",
         "record_measurement",
         "record_medication_dose",
+        "record_prn_dose",
         "record_meal",
         "record_symptom",
         "snooze_dose",

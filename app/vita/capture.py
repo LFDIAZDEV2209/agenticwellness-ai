@@ -31,6 +31,7 @@ from app.tools.policy import Channel, resolve_channel
 from app.vita.routing import normalize
 
 MEASUREMENT_TOOL = "record_measurement"
+PRN_TOOL = "record_prn_dose"
 MEDICATION_TOOL = "record_medication_dose"
 MEAL_TOOL = "record_meal"
 CLOSE_DAY_TOOL = "close_day"
@@ -44,6 +45,7 @@ CONFIRM_TOOL = "confirm_capture"
 CAPTURE_PROPOSE_TOOLS = (
     MEASUREMENT_TOOL,
     MEDICATION_TOOL,
+    PRN_TOOL,
     MEAL_TOOL,
     CHECKIN_TOOL,
     WATER_TOOL,
@@ -92,6 +94,10 @@ class MedicationDoseArguments(CaptureArguments):
     scheduled_at: AwareDatetime = Field(description="Hora programada exacta de esa toma.")
     status: Literal["taken", "omitted"]
     observed_at: AwareDatetime | None = None
+
+
+class PrnArguments(CaptureArguments):
+    name: str = Field(min_length=1, max_length=150)
 
 
 class FoodPortion(CaptureArguments):
@@ -179,6 +185,8 @@ def backend_payload(tool: str, arguments: CaptureArguments) -> dict[str, Any]:
             "unitCode": data["unit_code"],
             **({"supersedesId": data["supersedes_id"]} if "supersedes_id" in data else {}),
         }
+    if tool == PRN_TOOL:
+        return {"prnName": data["name"]}
     if tool == MEDICATION_TOOL:
         return {
             "doseId": data["dose_id"],

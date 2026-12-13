@@ -15,6 +15,7 @@ _LABELS = {
     "record_symptom": ("Reportar síntoma", "Report symptom"),
     "record_water": ("Registrar agua", "Log water"),
     "record_measurement": ("Registrar medición", "Log measurement"),
+    "record_prn_dose": ("Registrar toma a demanda", "Log as-needed intake"),
     "record_medication_dose": ("Registrar toma", "Log dose"),
     "record_meal": ("Registrar comida", "Log meal"),
     "record_checkin": ("Registrar ánimo", "Log mood"),
@@ -35,6 +36,7 @@ _FIELDS = {
     "record_symptom": ("symptom", "severity"),
     "record_water": ("amountMl",),
     "record_measurement": ("metricCode", "value", "unitCode"),
+    "record_prn_dose": ("prnName", "observedAt"),
     "record_medication_dose": ("scheduledAt", "status"),
     "record_meal": ("mealCode", "calories", "proteinG", "carbsG", "fatG", "fiberG"),
     "record_checkin": ("moodScore", "localDate"),
@@ -194,8 +196,41 @@ def _day_confirmation(fields, language):
     )
 
 
+def prn_conflict(message, language):
+    if message.name not in ("record_prn_dose", "confirm_capture"):
+        return None
+    try:
+        result = json.loads(message.content)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(result, dict) or result.get("saved") is not False:
+        return None
+    if message.name == "confirm_capture":
+        rows = result.get("results")
+        if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+            return None
+        result = rows[0]
+        if result.get("tool") != "record_prn_dose":
+            return None
+    if result.get("code") not in (
+        "vita_capture_prn_interval",
+        "vita_capture_prn_limit",
+        "vita_capture_prn_unavailable",
+    ):
+        return None
+    return (
+        "I couldn't record this intake against your current prescription. Please ask your doctor."
+        if language == "en"
+        else "No pude registrar la toma con tu pauta actual. Consulta con tu médico."
+    )
+
+
 def capture_confirmation(turn, language):
     """Summarize one pending proposal, never a saved record or a plan target."""
+    if not turn:
+        return None
+    if conflict := prn_conflict(turn[-1], language):
+        return conflict
     actions = proposal_actions(turn, language)
     if len(actions) != 1 or actions[0]["requiresAdditionalConfirmation"]:
         return None
@@ -203,6 +238,12 @@ def capture_confirmation(turn, language):
     if action["kind"] != turn[-1].name:
         return None
     fields = action["campos"]
+    if action["kind"] == "record_prn_dose":
+        return (
+            "Can you confirm logging the as-needed medication you just took?"
+            if language == "en"
+            else "¿Confirmas que registre la toma a demanda que acabas de indicar?"
+        )
     if action["kind"] == "close_day":
         return _day_confirmation(fields, language)
     if action["kind"] == "record_meal":

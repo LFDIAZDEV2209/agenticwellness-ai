@@ -37,7 +37,8 @@ El estado interno del grafo se llama `app_actions`. El JSON de chat entrega `act
 | kind | Campos de presentación según operación |
 |---|---|
 | record_measurement | metricCode, value, unitCode, observedAt |
-| record_medication_dose, snooze_dose, record_prn_dose | scheduledAt, status, observedAt, snoozeMinutes si corresponde |
+| record_medication_dose, snooze_dose | scheduledAt, status, observedAt, snoozeMinutes si corresponde |
+| record_prn_dose | prnName y observedAt. Solo una toma declarada, sin horario ni cantidad editable. Ver medication-prn.md en backend |
 | record_meal | mealCode, calories, proteinG, carbsG, fatG, fiberG, observedAt y, si hay desglose, items con name, portion, calories, proteinG, carbsG y fatG. Indicar estimaciones en el resumen |
 | record_water | amountMl, observedAt |
 | record_checkin, close_day, complete_protocol_step | moodScore, localDate, step según corresponda |

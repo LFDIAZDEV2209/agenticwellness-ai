@@ -594,6 +594,18 @@ async def test_runtime_enruta_la_captura_al_planificador_con_tools(monkeypatch, 
     "text,name,args,fields",
     [
         (
+            "Ya tomé Prueba a demanda",
+            "record_prn_dose",
+            {"name": "Prueba"},
+            {"prnName": "Prueba"},
+        ),
+        (
+            "I took Prueba as needed",
+            "record_prn_dose",
+            {"name": "Prueba"},
+            {"prnName": "Prueba"},
+        ),
+        (
             "Ayer completé mi ejercicio",
             "complete_exercise",
             {"when": "yesterday"},
@@ -881,3 +893,65 @@ async def test_unknown_food_requests_clarification_without_saving(backend):
     assert result["code"] == "vita_capture_unknown_food"
     assert "tipo exacto" in result["message"]
     assert not result["saved"] and not bodies(requests, "confirm")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "No tomé Prueba a demanda",
+        "¿Puedo tomar Prueba a demanda?",
+        "Tomé Otra a demanda",
+        "Tomé Prueba",
+        "I did not take Prueba as needed",
+        "Tomé Prueba a demanda ayer",
+    ],
+)
+async def test_prn_requires_exact_declaration(backend, text):
+    requests, _ = backend
+    graph, _ = capture_graph(
+        call("record_prn_dose", {"name": "Prueba"}, "p"), AIMessage(content="Sin registro.")
+    )
+    state = await graph.ainvoke({"input": text}, config=config("text"))
+    assert not requests and not has_pending_proposals(state)
+
+
+@pytest.mark.parametrize("code", ["VITA_CAPTURE_PRN_INTERVAL", "VITA_CAPTURE_PRN_LIMIT"])
+async def test_prn_conflict_has_no_proposal_or_advice(backend, code):
+    requests, server = backend
+
+    async def conflict(request):
+        return httpx.Response(409, json={"detail": code})
+
+    server["propose"] = conflict
+    graph, _ = capture_graph(
+        call("record_prn_dose", {"name": "Prueba"}, "p"), AIMessage(content="Ya lo guardé")
+    )
+    state = await graph.ainvoke(
+        {"input": "Tomé Prueba a demanda"}, config=config("text", vita_safety=True)
+    )
+    assert "Consulta con tu médico" in state["messages"][-1].content
+    assert not has_pending_proposals(state)
+    assert not bodies(requests, "confirm")
+
+
+async def test_prn_confirmed_in_next_turn_only(backend):
+    requests, server = backend
+
+    async def propose(request):
+        data = {"prnName": "Prueba", "prnRegimenId": "private-id"}
+        return httpx.Response(200, json={"token": TOKEN, "expiresAt": _expires(), "data": data})
+
+    server["propose"] = propose
+    graph, _ = capture_graph(
+        call("record_prn_dose", {"name": "Prueba"}, "p"),
+        AIMessage(content="¿Confirmas?"),
+        call("confirm_capture", {"confirmed": True}, "c"),
+        AIMessage(content="Guardado."),
+    )
+    state = await graph.ainvoke({"input": "Tomé Prueba a demanda"}, config=config("text"))
+    [proposal] = tool_results(state, "record_prn_dose")
+    assert proposal["data"] == {"prnName": "Prueba"}
+    assert not bodies(requests, "confirm")
+    await graph.ainvoke({"input": "sí"}, config=config("text", execution="exec-2"))
+    [confirmation] = bodies(requests, "confirm")
+    assert confirmation["token"] == TOKEN
