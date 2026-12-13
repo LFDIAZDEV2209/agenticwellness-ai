@@ -19,7 +19,7 @@ CASES = {
         "Registra este síntoma, cansancio leve",
         {"severity": "mild", "symptom": "cansancio"},
     ),
-    "record_meal": ("Registra mi desayuno de 50 g de pan", {"mealCode": "des"}),
+    "record_meal": ("Registra mi desayuno de 50 g de pan integral", {"mealCode": "des"}),
     "record_checkin": ("Registra mi ánimo de hoy, 4 de 5", {"moodScore": 4}),
     "complete_protocol_step": ("Marca el paso de signos vitales del protocolo", {"step": "vitals"}),
     "complete_exercise": ("Completé mi ejercicio de hoy", {}),

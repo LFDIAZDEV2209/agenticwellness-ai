@@ -796,3 +796,23 @@ async def test_close_day_requires_explicit_report_and_confirmation(backend, text
     (action,) = _public_actions(state, "es")
     assert action["kind"] == "close_day"
     assert closure.items() <= action["campos"].items()
+
+
+async def test_unknown_food_requests_clarification_without_saving(backend):
+    requests, transport = backend
+
+    async def unknown(request):
+        return httpx.Response(400, json={"errors": {"foods": ["VITA_CAPTURE_UNKNOWN_FOOD"]}})
+
+    transport["propose"] = unknown
+    graph, _ = capture_graph(
+        call("record_meal", {"meal_code": "des", "foods": [{"name": "pan", "grams": 50}]}, "p"),
+        AIMessage(content="¿Qué tipo de pan comiste?"),
+    )
+    state = await graph.ainvoke(
+        {"input": "Registra mi desayuno de 50 g de pan"}, config=config("text")
+    )
+    (result,) = tool_results(state, "record_meal")
+    assert result["code"] == "vita_capture_unknown_food"
+    assert "tipo exacto" in result["message"]
+    assert not result["saved"] and not bodies(requests, "confirm")

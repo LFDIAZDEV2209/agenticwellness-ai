@@ -76,7 +76,12 @@ def _failure(code: str) -> ToolResult:
             "status": "unavailable",
             "code": code,
             "saved": False,
-            "message": "No se guardó nada. Explica el motivo al paciente sin inventar datos.",
+            "message": (
+                "No se guardó nada. Pide el tipo exacto de alimento y su peso en gramos "
+                "o una foto. No asumas la variedad ni calcules nutrientes."
+                if code == "vita_capture_unknown_food"
+                else "No se guardó nada. Explica el motivo al paciente sin inventar datos."
+            ),
         }
     )
 
