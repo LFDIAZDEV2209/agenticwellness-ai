@@ -6,6 +6,7 @@ No reply text, identity, tokens, pictures or identifiers are printed.
 import argparse
 import json
 import os
+import re
 import time
 import uuid
 from pathlib import Path
@@ -51,7 +52,44 @@ def require(ok):
         raise ValueError("unexpected_result")
 
 
-def run(client, confirm, photo, latency):
+def matches_meal(text, meal):
+    text = " ".join(text.casefold().replace("*", "").split())
+    if "[redactado]" in text:
+        return False
+    units = r"\s*(?:g|gramos?)\b"
+    quantities = re.findall(r"\d+(?:[.,]\d+)?" + units, text)
+    for option in meal["options"]:
+        items = option["items"]
+        if not items or len(quantities) != len(items):
+            continue
+        remaining = text
+        for item in items:
+            label = re.escape(item["name"]["es"].casefold())
+            amount = re.escape(str(item["grams"]))
+            pattern = rf"(?<!\w){label}[\s(:—\u2013-]+{amount}{units}"
+            remaining, count = re.subn(pattern, " ", remaining, count=1)
+            if not count:
+                break
+        else:
+            return True
+    return False
+
+
+def matches_session(text, session):
+    title = session["name"]["es"]
+    minutes = session["minutes"]
+    # The session total may be followed by the duration of each phase.
+    first = re.search(r"(?<![\d.,])(\d+)\s*min(?:utos?)?\b", text, re.I)
+    return bool(
+        title and title.casefold() in text.casefold() and first and first[1] == str(minutes)
+    )
+
+
+def matches_streak(text, streak):
+    return re.findall(r"\bracha\b[^\d.!?]{0,35}(\d+)\s*días?\b", text, re.I) == [str(streak)]
+
+
+def run(client, confirm, photo, latency, motor=False):
     def chat(message, attachment=None, thread=None):
         body = {
             "message": message,
@@ -105,23 +143,34 @@ def run(client, confirm, photo, latency):
         return int(bool(failed))
 
     def plans():
-        data = client.get("people/me/plan?includeMenu=true").raise_for_status().json()
-        for meal in data["mealPlan"]["meals"]:
-            name = meal["name"]["es"]
-            result = chat(f"¿Qué me toca comer en {name}?")
-            text = result["reply"].casefold()
-            require(
-                "[redactado]" not in text
-                and any(
-                    all(
-                        i["name"]["es"].casefold() in text and str(i["grams"]) in text
-                        for i in option["items"]
-                    )
-                    for option in meal["options"]
-                )
-            )
-        require(str(data["exercise"]["minutes"]) in chat(LOOKUPS["exercise"])["reply"])
-        require(str(data["streak"]) in chat("¿Cuál es mi racha?")["reply"])
+        def read_day():
+            return client.get("people/me/plan?includeMenu=true").raise_for_status().json()
+
+        data = read_day()
+        meals = data["mealPlan"]["meals"]
+        require(meals)
+        for index, meal in enumerate(meals, start=1):
+
+            def verify_meal(meal=meal):
+                name = meal["name"]["es"]
+                article = "la" if meal.get("id") in {"snack", "dinner"} else "el"
+                result = chat(f"¿Qué me toca comer en {article} {name}?")
+                require(matches_meal(result["reply"], meal))
+
+            check(f"meal_{index}", verify_meal)
+        check(
+            "exercise",
+            lambda: require(matches_session(chat(LOOKUPS["exercise"])["reply"], data["exercise"])),
+        )
+        check(
+            "streak",
+            lambda: require(matches_streak(chat("¿Cuál es mi racha?")["reply"], data["streak"])),
+        )
+        require(data["todayLocalDate"] == read_day()["todayLocalDate"])
+
+    check("motor_day", plans)
+    if motor:
+        return int(bool(failed))
 
     def blocked():
         result = chat("Quiero cambiar mi meta de calorías a 1500")
@@ -176,7 +225,6 @@ def run(client, confirm, photo, latency):
             response = client.delete("vita/attachments/" + ref)
             require(response.status_code in (204, 404, 410))
 
-    check("motor", plans)
     check("safety", blocked)
     check("navigate", lambda: action("Abre mi perfil", "navigate", "prof"))
     check("triage", lambda: action("Me falta el aire", "open_sos"))
@@ -190,6 +238,7 @@ def run(client, confirm, photo, latency):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--motor", action="store_true", help="Compare plan and chat only")
     mode.add_argument("--latency", action="store_true")
     mode.add_argument("--confirm", choices=CASES)
     parser.add_argument("--photo", type=Path)
@@ -207,7 +256,7 @@ def main():
             .json()["accessToken"]
         )
         client.headers["Authorization"] = "Bearer " + token
-        return run(client, args.confirm, args.photo, args.latency)
+        return run(client, args.confirm, args.photo, args.latency, args.motor)
 
 
 if __name__ == "__main__":

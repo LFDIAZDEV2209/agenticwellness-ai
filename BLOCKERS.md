@@ -1,0 +1,5 @@
+# Vita · comprobaciones del chat
+
+- [!] VA · 2026-12-12 · La consulta de almuerzo en dev no devolvió una opción completa en dos recorridos. En una consulta adicional sin artículo se confirmó una negativa sin alimentos. Desayuno, merienda, cena, nombre y duración de la sesión y racha coincidieron con el Motor. Se comprobó la fecha local antes y después. La causa del rechazo en dev queda sin confirmar.
+- La ruta local ahora reconoce la consulta con y sin artículo y devuelve la opción con sus gramos directamente. Pasaron los 33 casos de test_motor_provider.py con VITA_TEST_LIVE_MOTOR=1, que lee el día y los premios de dev y ejecuta el grafo local con proveedor simulado. Pasaron también 411 pruebas de regresión y Ruff.
+- Falta que el orquestador despliegue la rama. Repetir con la cuenta de prueba mediante `python scripts/vita_actions_smoke.py --motor`. El modo consulta el plan y envía preguntas al chat sin proponer ni confirmar registros. Las comprobaciones de pantalla corresponden a la app. Los demás bloqueos de Fase 1 figuran en backend-vita-tools/BLOCKERS.md.
