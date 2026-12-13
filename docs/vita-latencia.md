@@ -33,3 +33,25 @@ hasta cerrar la traza. El cliente además mide red, proxy y síntesis en voz.
 La validación sigue examinando la respuesta íntegra antes de emitirla.
 La auditoría se guarda antes de done. Metas por verificar en dev, texto <1500 ms
 y voz <1000 ms.
+
+## Verificación en dev después de 35be4c8
+
+El 12 de diciembre, tras la ejecución 49061256477 de Deploy AI Service, el cliente consultó dev con la misma cuenta de pruebas. Una muestra por consulta de texto, sin contar el inicio de sesión ni reutilizar hilo. Tiempos en milisegundos.
+
+| Consulta | Primer contenido antes | Primer contenido después | Total antes | Total después |
+|---|---:|---:|---:|---:|
+| Plan nutricional | 11695 | 293 | 11695 | 308 |
+| Ejercicio de hoy | 5909 | 266 | 5966 | 282 |
+| Fibra alimentaria | 7817 | 6827 | 7817 | 6843 |
+
+El objetivo de 1500 ms se alcanzó en las dos lecturas del Motor. La consulta de conocimiento sigue por encima. Estas muestras miden el cliente y no establecen percentiles ni atribuyen la demora a un proveedor.
+
+### U12 y N3
+
+Dos sesiones WebSocket con la configuración de idioma de la app (es) y voz sintética en español de 16 kHz. El proveedor dio un solo saludo en español. El primer audio llegó en 204 y 207 ms desde el envío de la configuración tras conectar. La transcripción reconoció el desayuno y la contestación no repitió el saludo. En la segunda sesión se verificaron las cuatro etiquetas y las cuatro cantidades del menú. Se revocaron las sesiones al terminar (HTTP 204). En la sesión de control sin idioma explícito no se reconoció el saludo en español. Conservar el idioma al iniciar la sesión.
+
+La espera hasta el primer audio de la **respuesta** fue de 3767 y 3779 ms desde el envío del último bloque de voz sintética, frente a la referencia anterior de 2577 ms. El lector recibió audio y transcripción en paralelo mientras se completaba el silencio de entrada. Sigue pendiente alcanzar 1000 ms en este recorrido. La prueba no acredita el micrófono del iPhone ni el saludo personalizado por hora y pendientes.
+
+### U13 y menú
+
+El modo `--motor` comprobó contra el día local de la cuenta las cuatro comidas con sus porciones, la sesión y la racha. Dos consultas adicionales de progreso coincidieron en día y racha, sin atribuir cinco días de actividad. La búsqueda literal de puntos y nivel no confirmó ambos campos juntos en esas dos respuestas.
