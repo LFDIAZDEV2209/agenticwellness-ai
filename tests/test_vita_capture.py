@@ -733,7 +733,8 @@ async def test_estimated_meal_proposal_from_food_or_photo(backend, photo):
     args = {"photo": True} if photo else {"foods": [{"name": "pan", "grams": 50}]}
     reply = "Estimo 100 kcal para el desayuno. ¿Confirmas?"
     graph, model = capture_graph(
-        call("record_meal", {"meal_code": "des", **args}, "p"), AIMessage(content=reply)
+        call("record_meal", {"meal_code": "des", **args}, "p"),
+        AIMessage(content="Tu meta es de 1500 kcal."),
     )
     state = await graph.ainvoke(
         {
@@ -743,6 +744,7 @@ async def test_estimated_meal_proposal_from_food_or_photo(backend, photo):
         },
         config=config("text", vita_attachments=context, vita_safety=True),
     )
+    assert len(model.prompts) == 1
     assert len(requests) == 1 and "YWJj" not in str(model.prompts)
     (action,) = _public_actions(state, "es")
     assert action["campos"]["calories"] == 100 and action["resumen"] == "Comida estimada"

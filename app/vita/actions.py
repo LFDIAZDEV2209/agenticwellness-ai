@@ -146,15 +146,38 @@ def navigation_action(text):
     return None
 
 
-def exercise_confirmation(turn, language):
-    """Read only the pending session, without claiming a saved workout or a streak."""
+_MEALS = {
+    "des": ("el desayuno", "breakfast"),
+    "alm": ("el almuerzo", "lunch"),
+    "mer": ("la merienda", "your snack"),
+    "cen": ("la cena", "dinner"),
+}
+
+
+def capture_confirmation(turn, language):
+    """Summarize one pending proposal, never a saved record or a plan target."""
     actions = proposal_actions(turn, language)
-    if len(actions) != 1 or actions[0]["kind"] != "complete_exercise":
+    if len(actions) != 1 or actions[0]["requiresAdditionalConfirmation"]:
         return None
     action = actions[0]
-    date = action["campos"].get("localDate")
+    if action["kind"] != turn[-1].name:
+        return None
+    fields = action["campos"]
+    if action["kind"] == "record_meal":
+        meal = _MEALS.get(fields.get("mealCode"))
+        kcal = fields.get("calories")
+        if not meal or type(kcal) not in (int, float) or not 0 < kcal < float("inf"):
+            return None
+        if json.loads(turn[-1].content)["data"].get("estimated") is not True:
+            return None
+        if language == "en":
+            return f"I estimate {kcal} kcal for {meal[1]}. Can you confirm?"
+        return f"Estimo {kcal} kcal para {meal[0]}. ¿Confirmas?"
+    if action["kind"] != "complete_exercise":
+        return None
+    date = fields.get("localDate")
     minutes = action["campos"].get("minutes")
-    if action["requiresAdditionalConfirmation"] or type(minutes) is not int or minutes <= 0:
+    if type(minutes) is not int or minutes <= 0:
         return None
     from datetime import date as calendar_date
 

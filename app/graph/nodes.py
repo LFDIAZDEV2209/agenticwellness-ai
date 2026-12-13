@@ -630,7 +630,7 @@ def make_agent_node(
         if attachment_block:
             prompt = _with_attachment_data(context, attachment_block)
         utterance = state.get("input", "")
-        from app.vita.actions import exercise_confirmation, navigation_action
+        from app.vita.actions import capture_confirmation, navigation_action
         from app.vita.workout import command, guide
 
         navigation = (
@@ -644,9 +644,9 @@ def make_agent_node(
             and channel in {"text", "voice"}
             and turn
             and isinstance(turn[-1], ToolMessage)
-            and turn[-1].name == "complete_exercise"
+            and turn[-1].name in {"complete_exercise", "record_meal"}
         ):
-            product_reply = product_reply or exercise_confirmation(turn, language)
+            product_reply = product_reply or capture_confirmation(turn, language)
         workout = None
         action = command(configurable.get("voice_user_text") or utterance, state.get("workout"))
         if action and protected and channel in {"text", "voice"} and scope == "exercise":
