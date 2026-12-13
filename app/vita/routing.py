@@ -450,6 +450,22 @@ def plan_reason_topic(text: str) -> str | None:
     return "nutrition"
 
 
+def water_target_query(text: str) -> bool:
+    """Solo la meta diaria. El consumo, los registros y los síntomas siguen sus propias rutas."""
+    return bool(
+        re.fullmatch(
+            r"(?:hola[ ,]+)?(?:vita[ ,¿]+)?(?:"
+            r"cuanta agua (?:debo|tengo que|deberia|me toca) (?:tomar|beber)|"
+            r"(?:cual es |dime )?mi (?:meta|objetivo)(?: diari[oa])? de (?:agua|hidratacion)|"
+            r"cuanta agua (?:dice|indica|marca) mi plan|"
+            r"how much water (?:should i|do i need to) drink|"
+            r"(?:what(?: is|'s) )?my (?:daily )?(?:water|hydration) (?:goal|target)"
+            r")(?: hoy| de hoy| para hoy| al dia| today| for today| per day)?",
+            normalize(text).strip(" ¿?¡!.").replace("\u2019", "'"),
+        )
+    )
+
+
 def headache_report(text: str) -> bool:
     # Solo el reporte simple, sin indicaciones, cambios de dosis ni señales adicionales.
     return bool(
@@ -465,7 +481,7 @@ def capability_scope(text: str, *, unambiguous: bool = False) -> str | None:
     """Atajos a lecturas; los datos reales y sus permisos siempre vienen de BACK."""
     if plan_reason_topic(text):
         return "day"
-    if headache_report(text):
+    if headache_report(text) or water_target_query(text):
         return "nutrition"
     text = _positive_text(text)
     question = re.sub(r"^vita[ ,¿]+", "", text.strip("¿?¡! .,;"))

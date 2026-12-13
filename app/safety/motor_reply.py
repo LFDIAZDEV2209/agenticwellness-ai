@@ -7,7 +7,7 @@ from decimal import Decimal
 from langchain_core.messages import ToolMessage
 
 from app.safety.motor_evidence import latest_checkin
-from app.vita.routing import normalize
+from app.vita.routing import normalize, water_target_query
 
 _MENUS = {
     "breakfast": r"desayun\w*|breakfast",
@@ -198,6 +198,20 @@ def direct_motor_reply(question, scope, data, language, *, voice=False):
     q = normalize(question).strip(" ¿?¡!.")
     en = language == "en"
     lang = "en" if en else "es"
+    if scope == "nutrition" and water_target_query(question):
+        nutrition = data.get("nutrition")
+        water = nutrition.get("waterMl") if isinstance(nutrition, dict) else None
+        if type(water) is int and water > 0:
+            return (
+                f"Your water goal for today is {water} ml."
+                if en
+                else f"Tu meta de agua para hoy es de {water} ml."
+            )
+        return (
+            "I can't see a water goal in today's plan."
+            if en
+            else "No veo una meta de agua en tu plan de hoy."
+        )
     if scope == "exercise" and re.fullmatch(
         r"(?:(?:que|cual es mi|dime mi) (?:ejercicio|rutina(?: de ejercicio)?|entrenamiento)"
         r"(?: tengo| me toca)?|"

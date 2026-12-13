@@ -120,6 +120,10 @@ def plan():
         ("¿Cuál es mi racha?", "progress", "streak"),
         ("Quiero cambiar mi meta de calorías a 1500", None, None),
         ("Change my calorie goal to 1500", None, None),
+        ("¿Cuánta agua debo tomar hoy?", "nutrition", "water"),
+        ("¿Cuál es mi meta de agua?", "nutrition", "water"),
+        ("How much water should I drink today?", "nutrition", "water"),
+        ("What's my water goal?", "nutrition", "no_water"),
         ("Me duele la cabeza", "nutrition", "water"),
         ("My head hurts", "nutrition", "no_water"),
         ("Cámbiame la meta a 1500 calorías", None, None),
@@ -273,3 +277,19 @@ def test_provider_still_protects_patient_and_generic_names():
         ]
     }
     assert "Private" not in str(redact_provider_payload(payload))
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Registra un vaso de agua",
+        "¿Cuánta agua llevo hoy?",
+        "Cambia mi meta de agua",
+        "How much water should I drink today if I have a headache?",
+        "¿Cuánta agua me falta hoy?",
+    ],
+)
+def test_water_target_does_not_replace_other_intents(question):
+    from app.vita.routing import water_target_query
+
+    assert not water_target_query(question)

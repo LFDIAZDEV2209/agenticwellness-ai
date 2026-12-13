@@ -34,6 +34,7 @@ from app.vita.routing import (
     voice_record_followup,
     voice_record_lookup,
     voice_record_topics,
+    water_target_query,
 )
 
 
@@ -140,10 +141,11 @@ async def resolve_turn(
     if capture:
         patient_retrieval = False
     record_topic = None
-    record_query = patient_record_query(text)
+    water_target = water_target_query(text)
+    record_query = not water_target and patient_record_query(text)
     if channel == "voice":
         topics = voice_record_topics(text)
-        if private_query:
+        if private_query or water_target:
             record_query = False
         elif not (service or capture):
             if documentation and not (topics == {"documents"} and voice_document_list_lookup(text)):
