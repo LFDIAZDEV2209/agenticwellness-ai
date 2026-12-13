@@ -18,3 +18,4 @@
 - [!] VA · Contrastar cada porción, la sesión y la racha del mismo día en dev mediante consultas de la cuenta de prueba. En dev pasaron tres comidas, ejercicio y racha. Falta repetir el almuerzo tras desplegar. Ver BLOCKERS.md de ai-service. La verificación de pantalla sigue asignada a la app.
 - [x] F1-S5 · Verificar el registro desde la ruta de lectura del paciente tras repetir la confirmación. Ocho operaciones probadas con transporte simulado. La ejecución real continúa bloqueada.
 - [x] U12 · Distinguir el saludo inicial del paciente de una pregunta sin respuesta en el canal de voz. Adaptador HTTP probado en español e inglés. La prueba real del proveedor en dev sigue pendiente.
+- [x] P0 · Rutina de ejercicio de hoy. Validar minutos, series y repeticiones de la sesión del turno. 39 casos del grafo con datos del Motor de dev. Suite completa de 4715 pruebas aprobadas y 120 omitidas.

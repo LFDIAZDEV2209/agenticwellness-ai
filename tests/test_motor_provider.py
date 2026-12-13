@@ -85,7 +85,17 @@ def plan():
             "sync": {"logs": logs},
             "mealPlan": {"meals": meals},
             "nutrition": {"kcal": 2060, "waterMl": 2750},
-            "exercise": {"name": {"es": "Movilidad"}, "minutes": 17},
+            "exercise": {
+                "name": {"es": "Movilidad"},
+                "minutes": 17,
+                "items": [
+                    {
+                        "guide": {"es": {"n": "Puente"}},
+                        "minutes": 6,
+                        "strength": {"sets": 3, "reps": 12},
+                    }
+                ],
+            },
         },
         {"balance": 4025, "level": 4, "nextLevelAt": 5000},
     )
@@ -103,6 +113,9 @@ def plan():
         ("¿Y el almuerzo?", "nutrition", "lunch"),
         ("¿Qué me toca cenar?", "nutrition", "dinner"),
         ("¿Qué ejercicio tengo hoy?", "exercise", None),
+        ("¿Cuál es mi rutina de ejercicio de hoy?", "exercise", None),
+        ("Dime mi rutina de hoy", "exercise", None),
+        ("¿Qué ejercicio me toca hoy?", "exercise", None),
         ("¿Cómo va mi progreso?", "progress", None),
         ("¿Cuál es mi racha?", "progress", "streak"),
         ("Quiero cambiar mi meta de calorías a 1500", None, None),
@@ -210,6 +223,16 @@ async def test_motor_provider(monkeypatch, backend, plan, question, scope, slot,
         if scope == "exercise":
             assert str(day["exercise"]["minutes"]) + " minutos" in answer.content
             assert day["exercise"]["name"]["es"] in answer.content
+            if "rutina" in question:
+                for item in day["exercise"]["items"]:
+                    assert item["guide"]["es"]["n"] in answer.content
+                    assert f"{item['minutes']} min" in answer.content
+                    dose = item.get("strength")
+                    if dose and dose["sets"] and dose["reps"]:
+                        assert (
+                            f"{dose['sets']} series de {dose['reps']} repeticiones"
+                            in answer.content
+                        )
         else:
             if not slot:
                 assert str(day["nutrition"]["kcal"]) + " kcal" in answer.content

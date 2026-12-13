@@ -124,7 +124,8 @@ _MEASURE = re.compile(
     r"(?P<number>\d[\d.,]*|una?|dos|tres|one|two|three)\s*-?\s*"
     r"(?:(?P<kcal>kcals?|(?:kilo)?calorias?|(?:kilo)?calories?)|"
     r"(?P<grams>g|grs?|gramos?|grams?)|"
-    r"(?P<minutes>min(?:s|utos?|utes?)?)|(?P<sets>series?|sets?))\b"
+    r"(?P<minutes>min(?:s|utos?|utes?)?)|(?P<sets>series?|sets?)|"
+    r"(?P<reps>reps?|repeticion(?:es)?|repetitions?))\b"
 )
 _WORD_NUMBERS = {"un": 1, "una": 1, "dos": 2, "tres": 3, "one": 1, "two": 2, "three": 3}
 # No validar solo el extremo derecho de un intervalo ni una cifra con signo.
@@ -141,7 +142,7 @@ _ASSIGNMENT = re.compile(
 )
 _EXERCISE = re.compile(
     r"\b(?:\d+|una|dos|tres|one|two|three)\s+"
-    r"(?:repeticiones|reps|sentadillas|squats|flexiones|push[ -]?ups)\b|"
+    r"(?:sentadillas|squats|flexiones|push[ -]?ups)\b|"
     r"\b(?:corre|camina|entrena|pedalea|descansa|run|walk|train|cycle|rest)"
     r"\b[^.!?\n]{0,35}\b\d+\s*(?:km|miles?|dias?|days?)\b|"
     r"\b(?:haz|do|perform|realiza|evita|avoid|debes hacer)\s+"
@@ -349,10 +350,13 @@ def _unverified_measure(text: str, turn: Sequence[BaseMessage]) -> bool:
     # Comprobar también el original: «1800 kcal: 2060» no debe perder el 1800.
     original = text
     text = re.sub(
-        r"\b(kcals?|calorias?|calories?|minutes?|minutos?|sets?|series?)\s*[:=]\s*(\d+(?:[.,]\d+)*)",
+        r"\b(kcals?|calorias?|calories?|minutes?|minutos?|sets?|series?|reps?|repeticiones|repetitions)\s*[:=]\s*(\d+(?:[.,]\d+)*)",
         r"\2 \1",
         text,
     )
+    # Read compact strength prescriptions as a pair, never two unrelated values.
+    if not re.fullmatch(r"\d+\s*[x\u00d7]\s*\d+\s*=\s*\d+[.]?", text):
+        text = re.sub(r"\b(\d+)\s*[x\u00d7]\s*(\d+)\b(?![.,]\d)", r"\1 sets of \2 reps", text)
     matches = list(_MEASURE.finditer(original))
     if original != text:
         matches.extend(_MEASURE.finditer(text))
@@ -396,7 +400,14 @@ def _unverified_measure(text: str, turn: Sequence[BaseMessage]) -> bool:
             number = Decimal(raw.replace(",", "."))
         else:
             return True
-        if reported and _reported_measure(match, reported):
+        if unit == "sets":
+            pair = re.match(
+                r"\s*(?:de|of|[x\u00d7]|,(?=\s*\d+\s*(?:rep|repet)))\s*(\d+)\b(?![.,]\d)",
+                match.string[match.end() :],
+            )
+            if pair and (f"reps_for_{number}", Decimal(pair[1])) not in evidence:
+                return True
+        if unit != "reps" and reported and _reported_measure(match, reported):
             continue
         if unit == "grams":
             if not _grounded_grams(match, number, evidence):

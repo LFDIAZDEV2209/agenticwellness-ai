@@ -146,7 +146,13 @@ def _quantities(data: dict, scope: str):
                 yield "minutes", item.get("minutes")
                 strength = item.get("strength")
                 if isinstance(strength, dict):
-                    yield "sets", strength.get("sets")
+                    sets, reps = strength.get("sets"), strength.get("reps")
+                    if type(sets) is int and sets > 0:
+                        yield "sets", sets
+                    if type(reps) is int and reps > 0:
+                        yield "reps", reps
+                        if type(sets) is int and sets > 0:
+                            yield f"reps_for_{sets}", reps
 
 
 def _capture_values(message: ToolMessage):

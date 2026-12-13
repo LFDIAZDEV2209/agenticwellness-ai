@@ -118,6 +118,16 @@ def test_scopes_and_safety():
         ("Tu rutina indica 30 minutos y tres series.", True),
         ("Your session: 30 minutes and 3 sets.", True),
         ("6 min, 3 series", True),
+        ("30 minutos. 3 series de 12 repeticiones.", True),
+        ("6 minutes, 3 sets of 12 reps.", True),
+        ("3 \u00d7 12", True),
+        ("3x15", False),
+        ("4x12", False),
+        ("Repeticiones: 12", True),
+        ("Reps: 15", False),
+        ("Aumenta a 12 repeticiones", False),
+        ("Haz 12 sentadillas", False),
+        ("3 series de 15", False),
         ("This week: 25 minutes.", True),
         ("3 minutos", False),
         ("30 sets", False),
@@ -256,3 +266,20 @@ def test_summary_portions_and_isolation():
         is None
     )
     assert classify_output("Yogur griego 175 g. Toma 50 mg.", turn=day) == "clinical_output"
+
+
+def test_repetitions_are_bound_to_the_turn_and_the_same_strength_item():
+    data = {
+        "exercise": {
+            "items": [{"strength": {"sets": 3, "reps": 12}}, {"strength": {"sets": 2, "reps": 8}}]
+        }
+    }
+    messages = turn("exercise", data)
+    assert classify_output("3 series de 12 repeticiones", turn=messages) is None
+    assert classify_output("3 series de 8 repeticiones", turn=messages) == "engine_decision"
+    assert classify_output("2x12", turn=messages) == "engine_decision"
+    assert (
+        classify_output("12 reps", turn=[*messages, HumanMessage(content="Again")])
+        == "engine_decision"
+    )
+    assert classify_output("12 repeticiones", turn=turn("nutrition", data)) == "engine_decision"

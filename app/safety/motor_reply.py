@@ -199,7 +199,8 @@ def direct_motor_reply(question, scope, data, language, *, voice=False):
     en = language == "en"
     lang = "en" if en else "es"
     if scope == "exercise" and re.fullmatch(
-        r"(?:(?:que|cual es mi) (?:ejercicio|rutina|entrenamiento)(?: tengo| me toca)?|"
+        r"(?:(?:que|cual es mi|dime mi) (?:ejercicio|rutina(?: de ejercicio)?|entrenamiento)"
+        r"(?: tengo| me toca)?|"
         r"mi (?:rutina|entreno|ejercicio))(?: para)?(?: hoy| de hoy)?|"
         r"(?:what(?: is|'s) my |my )(?:workout|exercise|training)(?: for)?(?: today)?",
         q,
@@ -209,11 +210,32 @@ def direct_motor_reply(question, scope, data, language, *, voice=False):
             title = _catalog_text(session.get("name"), lang)
             minutes = session.get("minutes")
             if title and _positive(minutes):
-                return (
+                intro = (
                     f"Today you have {title}. The session lasts {minutes} minutes."
                     if en
                     else f"Hoy te toca {title}. La sesión dura {minutes} minutos."
                 )
+                if voice or not re.search(r"\b(?:rutina|routine|workout)\b", q):
+                    return intro
+                lines = [intro]
+                for item in _rows(session.get("items")):
+                    guide = item.get("guide")
+                    local = guide.get(lang) if isinstance(guide, dict) else None
+                    name = _catalog_text(local.get("n"), lang) if isinstance(local, dict) else None
+                    if not name or not _positive(item.get("minutes")):
+                        return intro
+                    detail = f"{name}: {item['minutes']} min"
+                    strength = item.get("strength")
+                    if isinstance(strength, dict):
+                        sets, reps = strength.get("sets"), strength.get("reps")
+                        if _positive(sets) and _positive(reps):
+                            detail += (
+                                f", {sets} sets of {reps} reps"
+                                if en
+                                else f", {sets} series de {reps} repeticiones"
+                            )
+                    lines.append(detail + ".")
+                return "\n".join(lines)
     if scope != "nutrition":
         return None
     daily = re.fullmatch(
