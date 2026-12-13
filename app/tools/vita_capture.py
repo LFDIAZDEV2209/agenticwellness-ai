@@ -129,12 +129,24 @@ async def _propose(
     if not isinstance(token, str) or not token or not isinstance(expires, str):
         return _failure("vita_capture_unavailable")
     unusual = bool(response.get("requiresAdditionalConfirmation"))
+    data = response.get("data")
+    # Food labels are for the confirmation card. Keep free text from photo
+    # recognition out of both the proposal and confirmation model prompts.
+    meal_fields = {}
+    if name == MEAL_TOOL:
+        program = (data or {}).get("program") or {}
+        meal = dict(program.get("meal") or payload["meal"])
+        items = meal.pop("items", None)
+        meal_fields = {"meal": meal}
+        if items:
+            meal_fields["meal_items"] = items
+            data = {**data, "program": {**program, "meal": meal}}
     return _result(
         {
             "status": "proposed",
             "saved": False,
             "tool": name,
-            "data": response.get("data"),
+            "data": data,
             "expires_at": expires,
             "requires_additional_confirmation": unusual,
             "instruction": (
@@ -153,15 +165,7 @@ async def _propose(
                 {
                     "tool": name,
                     "token": token,
-                    **(
-                        {
-                            "meal": ((response.get("data") or {}).get("program") or {}).get(
-                                "meal", payload["meal"]
-                            )
-                        }
-                        if name == MEAL_TOOL
-                        else {}
-                    ),
+                    **meal_fields,
                     "channel": channel,
                     "turn_id": turn_id,
                     "expires_at": expires,

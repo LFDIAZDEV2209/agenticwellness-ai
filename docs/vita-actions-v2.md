@@ -38,7 +38,7 @@ El estado interno del grafo se llama `app_actions`. El JSON de chat entrega `act
 |---|---|
 | record_measurement | metricCode, value, unitCode, observedAt |
 | record_medication_dose, snooze_dose, record_prn_dose | scheduledAt, status, observedAt, snoozeMinutes si corresponde |
-| record_meal | mealCode, calories, proteinG, carbsG, fatG, fiberG, observedAt. Indicar estimaciones en el resumen |
+| record_meal | mealCode, calories, proteinG, carbsG, fatG, fiberG, observedAt y, si hay desglose, items con name, portion, calories, proteinG, carbsG y fatG. Indicar estimaciones en el resumen |
 | record_water | amountMl, observedAt |
 | record_checkin, close_day, complete_protocol_step | moodScore, localDate, step según corresponda |
 | record_symptom | symptom, observedAt |

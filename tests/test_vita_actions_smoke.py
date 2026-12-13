@@ -77,6 +77,9 @@ def test_motor_mode_checks_same_day_without_proposing_changes(rollover, capsys):
     assert "Yogur" not in capsys.readouterr().out
 
 
+PORTIONS = [{"name": "Pan", "portion": "50 g", "calories": 130}]
+
+
 def snapshot(meal_code, **values):
     row = dict(mealCode=meal_code, localDate="today", **values)
     return {"todayLocalDate": "today", "todayTasks": [{"content": {"nutritionIntakeLogs": [row]}}]}
@@ -89,8 +92,8 @@ def snapshot(meal_code, **values):
         (
             "record_meal",
             "nutrition_intake_log",
-            {"calories": 130, "proteinG": 4},
-            snapshot("des", calories=130, proteinG=4),
+            {"calories": 130, "proteinG": 4, "items": PORTIONS},
+            snapshot("des", calories=130, proteinG=4, items=PORTIONS),
         ),
         (
             "record_symptom",

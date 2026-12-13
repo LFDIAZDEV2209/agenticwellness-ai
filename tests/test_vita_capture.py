@@ -703,7 +703,21 @@ async def test_estimated_meal_proposal_from_food_or_photo(backend, photo):
                 "data": {
                     "tool": "record_meal",
                     "estimated": True,
-                    "program": {"meal": {"mealCode": "des", "calories": 100}},
+                    "program": {
+                        "meal": {
+                            "mealCode": "des",
+                            "calories": 100,
+                            "items": [
+                                {
+                                    "name": "Pan integral",
+                                    "portion": "50 g",
+                                    "calories": 100,
+                                    "proteinG": 5,
+                                    "privateField": "not-for-app",
+                                }
+                            ],
+                        }
+                    },
                 },
             },
         )
@@ -726,6 +740,10 @@ async def test_estimated_meal_proposal_from_food_or_photo(backend, photo):
     assert len(requests) == 1 and "YWJj" not in str(model.prompts)
     (action,) = _public_actions(state, "es")
     assert action["campos"]["calories"] == 100 and action["resumen"] == "Comida estimada"
+    assert action["campos"]["items"] == [
+        {"name": "Pan integral", "portion": "50 g", "calories": 100, "proteinG": 5}
+    ]
+    assert "Pan integral" not in str([m.content for prompt in model.prompts for m in prompt])
     assert state["messages"][-1].content == reply
 
 

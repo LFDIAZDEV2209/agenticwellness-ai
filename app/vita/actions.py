@@ -75,6 +75,12 @@ def proposal_actions(messages, language):
                 for key in (*_FIELDS[message.name], "observedAt")
                 if isinstance(row.get(key), (str, int, float))
             }
+            if message.name == "record_meal" and proposal.get("meal_items"):
+                allowed = ("name", "portion", "calories", "proteinG", "carbsG", "fatG")
+                fields["items"] = [
+                    {key: item[key] for key in allowed if item.get(key) is not None}
+                    for item in proposal["meal_items"]
+                ]
             if message.name == "close_day":
                 fields["symptoms"] = data["closure"]["symptoms"]
             if _FIELDS[message.name][0] not in fields:

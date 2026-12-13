@@ -14,7 +14,7 @@
 - [x] N1 · Selección de burbuja y presupuesto. 263254b y backend 09a0d078. Integración de las cinco pantallas en 4ad8a83 y backend 035f78da. El filtro de dd9fb14 descarta el tema anterior. Pasaron las 20 pruebas de burbuja y 357 de la selección .NET, con nueve omitidas.
 - [x] N2 · Revisiones del plan, cifras y explicaciones por módulo. 7f82f37 y 227442f. Pasaron 129 pruebas de explicaciones, actividad, conversación, entrega del Motor y burbuja.
 - [!] N3 · Saludo configurable en backend d678a1b9. El proveedor rechaza el primer mensaje personalizado.
-- [!] N-R1 y N-R2 · Contrato de historial propuesto en backend 062cc171. Se requiere ampliar persistencia y API.
+- [x] N-R1 · Alimentos de texto y foto en campos.items. Ver backend 5c9c9271 y docs/vita-intake-items.md. Verificación remota pendiente de la migración y del despliegue de ambos servicios.
 - [!] VA · Contrastar cada porción, la sesión y la racha del mismo día en dev mediante consultas de la cuenta de prueba. En dev pasaron tres comidas, ejercicio y racha. Falta repetir el almuerzo tras desplegar. Ver BLOCKERS.md de ai-service. La verificación de pantalla sigue asignada a la app.
 - [x] F1-S5 · Verificar el registro desde la ruta de lectura del paciente tras repetir la confirmación. Ocho operaciones probadas con transporte simulado. La ejecución real continúa bloqueada.
 - [x] U12 · Distinguir el saludo inicial del paciente de una pregunta sin respuesta en el canal de voz. Adaptador HTTP probado en español e inglés. La prueba real del proveedor en dev sigue pendiente.

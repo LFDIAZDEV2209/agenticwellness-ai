@@ -145,6 +145,11 @@ def confirm_capture(client, proposal):
     elif kind == "record_meal":
         meal = intake(saved, fields["mealCode"])
         require("calories" in fields)
+        require(fields.get("items"))
+        require(
+            [{k: v for k, v in item.items() if v is not None} for item in meal["items"]]
+            == fields["items"]
+        )
         for key in ("calories", "proteinG", "carbsG", "fatG", "fiberG"):
             if key in fields:
                 require(meal[key] == fields[key])
