@@ -226,7 +226,7 @@ def direct_motor_reply(question, scope, data, language, *, voice=False):
             key
             for key, pattern in _MENUS.items()
             if re.fullmatch(
-                r"(?:que me toca(?: comer)?(?: en el| en la| de| para)? |y (?:el|la) |"
+                r"(?:que me toca(?: comer)?(?: en(?: el| la)?| de| para)? |y (?:el|la) |"
                 r"que tengo en el menu del? |what do i have for (?:my )?)?"
                 rf"(?:{pattern})(?: de hoy| hoy| today)?"
                 r"(?:[?.,] dime los alimentos y las porciones(?: en gramos)?)?",

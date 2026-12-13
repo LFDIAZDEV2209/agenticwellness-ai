@@ -68,6 +68,7 @@ def plan():
     for key, es, en, grams in [
         ("breakfast", "Yogur griego natural", "Plain Greek yogurt", 175),
         ("lunch", "Res magra", "Lean beef", 110),
+        ("snack", "Manzana", "Apple", 120),
         ("dinner", "Salmón", "Salmon", 110),
     ]:
         row = {"name": {"es": es, "en": en}, "grams": grams}
@@ -95,6 +96,10 @@ def plan():
     [
         ("¿Cuál es mi plan nutricional de hoy?", "nutrition", None),
         ("¿Qué me toca comer en el desayuno?", "nutrition", "breakfast"),
+        ("¿Qué me toca comer en Almuerzo?", "nutrition", "lunch"),
+        ("¿Qué me toca comer en el almuerzo?", "nutrition", "lunch"),
+        ("¿Qué me toca comer en la merienda?", "nutrition", "snack"),
+        ("¿Qué me toca comer en la cena?", "nutrition", "dinner"),
         ("¿Y el almuerzo?", "nutrition", "lunch"),
         ("¿Qué me toca cenar?", "nutrition", "dinner"),
         ("¿Qué ejercicio tengo hoy?", "exercise", None),
