@@ -304,7 +304,7 @@ async def snooze_dose(
     """Propón posponer el aviso de get_my_medications. Pide 15 o 30 minutos. Sin cambiar dosis."""
     text = confirmation_text(state, get_config().get("configurable", {}))
     if not re.search(
-        r"\b(?:pospon(?:er)?|aplaza(?:r)?|snooze|postpone)\b", text, re.I
+        r"\b(?:posp[oó]n(?:er)?|aplaza(?:r)?|snooze|postpone)\b", text, re.I
     ) or re.findall(r"\b(15|30)\s*(?:min(?:utos|utes)?|m)?\b", text) != [str(snooze_minutes)]:
         return _failure("ask_for_snooze_minutes")
     return await _propose(
@@ -389,7 +389,9 @@ complete_exercise = _propose_tool(
 complete_protocol_step = _propose_tool(
     STEP_TOOL,
     ProtocolStepArguments,
-    "Propón el paso realizado de hoy. Usa record_checkin para ánimo de 1 a 5 y "
+    "Propón el paso realizado de hoy. Para marcar signos vitales del protocolo usa vitals "
+    "sin pedir mediciones. Alimentación es diet y cofre es chest. "
+    "Usa record_checkin para ánimo de 1 a 5 y "
     "complete_exercise para ejercicio. No completa ni cierra nada por sí sola.",
 )
 record_water = _propose_tool(

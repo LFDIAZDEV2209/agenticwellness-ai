@@ -144,3 +144,24 @@ def navigation_action(text):
             if match[1] in names:
                 return {"type": "navigate", "destination": destination}
     return None
+
+
+def exercise_confirmation(turn, language):
+    """Read only the pending session, without claiming a saved workout or a streak."""
+    actions = proposal_actions(turn, language)
+    if len(actions) != 1 or actions[0]["kind"] != "complete_exercise":
+        return None
+    action = actions[0]
+    date = action["campos"].get("localDate")
+    minutes = action["campos"].get("minutes")
+    if action["requiresAdditionalConfirmation"] or type(minutes) is not int or minutes <= 0:
+        return None
+    from datetime import date as calendar_date
+
+    try:
+        day = calendar_date.fromisoformat(date).isoformat()
+    except (ValueError, TypeError):
+        return None
+    if language == "en":
+        return f"Can you confirm the record of your session on {day} ({minutes} minutes)?"
+    return f"¿Confirmas que registre tu sesión del {day} ({minutes} minutos)?"

@@ -166,7 +166,7 @@ def _capture_values(message: ToolMessage):
         return
     rows = []
     if (
-        message.name == "record_meal"
+        message.name in {"record_meal", "complete_exercise"}
         and result.get("status") == "proposed"
         and result.get("saved") is False
     ):
@@ -179,6 +179,11 @@ def _capture_values(message: ToolMessage):
         ]
     for row in rows:
         data = row.get("data")
+        if message.name == "complete_exercise" and row.get("tool") == message.name:
+            protocol = data.get("protocol") if isinstance(data, dict) else None
+            if isinstance(protocol, dict) and protocol.get("step") == "exercise":
+                yield "reported_session_minutes", protocol.get("minutes")
+            continue
         if row.get("tool") != "record_meal" or not isinstance(data, dict):
             continue
         program = data.get("program")
@@ -217,7 +222,11 @@ def _reads(turn: Sequence[BaseMessage], *, captures=False):
                 }:
                     name = message.name
             if captures:
-                if name == message.name and name in {"record_meal", "confirm_capture"}:
+                if name == message.name and name in {
+                    "record_meal",
+                    "complete_exercise",
+                    "confirm_capture",
+                }:
                     reads.append((name, message))
                 continue
             if name != message.name or name not in _SCOPES:

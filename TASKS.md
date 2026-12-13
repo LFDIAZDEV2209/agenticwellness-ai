@@ -7,7 +7,7 @@
 - [x] F1-S2 · Triaje y acceso a SOS sin envío automático. 219adee y backend 6c573844.
 - [!] F1-S3 · Propuestas de registro y cierre implementadas. La toma a demanda requiere una pauta y contrato clínico específicos.
 - [x] F1-S4 · Sesión guiada, pausa y registro opcional. c170132.
-- [!] F1-S5 · Script en 28dfd2c. Pendiente de ambos servicios desplegados en dev.
+- [!] F1-S5 · En dev se verificó la persistencia de agua sin duplicados. Repetir las demás capturas tras desplegar los P0 de protocolo y alimentos. Ver BLOCKERS.md.
 - [x] U12 · Sesiones reales de voz en dev con audio sintético y configuración española de la app. Ver docs/vita-latencia.md. Comprobación física de la app a cargo de ios-exercise.
 - [x] U13 · Progreso y racha desde la evidencia del turno. Lectura contrastada en dev con ai:12.
 - [!] U14s · Mediciones antes y después en docs/vita-latencia.md. Pendiente el objetivo de latencia en conocimiento y voz.
@@ -16,6 +16,9 @@
 - [!] N3 · Saludo configurable en backend d678a1b9. El proveedor rechaza el primer mensaje personalizado.
 - [x] N-R1 · Alimentos de texto y foto en campos.items. Ver backend 5c9c9271 y docs/vita-intake-items.md. Verificación remota pendiente de la migración y del despliegue de ambos servicios.
 - [x] VA · Tras el despliegue de 35be4c8 pasaron las cuatro comidas, la sesión y la racha por API. La verificación de pantalla sigue asignada a la app.
-- [x] F1-S5 · Verificar el registro desde la ruta de lectura del paciente tras repetir la confirmación. Ocho operaciones probadas con transporte simulado. La ejecución real continúa bloqueada.
+- [x] F1-S5 · Verificar el registro desde la ruta de lectura del paciente tras repetir la confirmación. Ocho operaciones probadas con transporte simulado. La ejecución real es parcial.
 - [x] U12 · Distinguir el saludo inicial del paciente de una pregunta sin respuesta en el canal de voz. Adaptador HTTP probado en español e inglés.
 - [x] P0 · Rutina de ejercicio de hoy. Validar minutos, series y repeticiones de la sesión del turno. 39 casos del grafo con datos del Motor de dev. Suite completa de 4715 pruebas aprobadas y 120 omitidas.
+- [x] F1-S3 · Corregir propuestas de ejercicio y paso del protocolo, acento de «pospón» y lectura de ánimo en cuentas Motor 365.
+- [x] P0 · Ánimo y síntomas en perfil de cinco pasos. Correcciones de backend 785772c9 y 67fcf0ed. La prueba de lectura de ánimo distingue el recibo del protocolo del recibo anterior.
+- [x] P0 · Alimentos. Coincidencia exacta de nombres de Motor en backend 52e3e10c y petición de aclaración en Vita ante VITA_CAPTURE_UNKNOWN_FOOD.

@@ -407,6 +407,18 @@ def _unverified_measure(text: str, turn: Sequence[BaseMessage]) -> bool:
             )
             if pair and (f"reps_for_{number}", Decimal(pair[1])) not in evidence:
                 return True
+        if (
+            unit == "minutes"
+            and reporting
+            and ("reported_session_minutes", number) in evidence
+            and re.fullmatch(
+                r"(?:¿confirmas que registre tu sesion del|"
+                r"can you confirm the record of your session on)"
+                r" \d{4}-\d{2}-\d{2} \(\d+ (?:minutos|minutes)\)\?",
+                text,
+            )
+        ):
+            continue
         if unit != "reps" and reported and _reported_measure(match, reported):
             continue
         if unit == "grams":

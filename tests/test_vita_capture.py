@@ -618,6 +618,12 @@ async def test_runtime_enruta_la_captura_al_planificador_con_tools(monkeypatch, 
             {"symptom": "dolor de cabeza", "severity": "mild"},
         ),
         (
+            "Pospón el recordatorio de mi toma pendiente 15 minutos",
+            "snooze_dose",
+            {"dose_id": OWNER, "scheduled_at": "2026-12-12T09:00:00Z", "snooze_minutes": 15},
+            {"scheduledAt": "2026-12-12T09:00:00Z", "snoozeMinutes": 15},
+        ),
+        (
             "Snooze reminder 15 minutes",
             "snooze_dose",
             {"dose_id": OWNER, "scheduled_at": "2026-12-12T09:00:00Z", "snooze_minutes": 15},
@@ -796,6 +802,50 @@ async def test_close_day_requires_explicit_report_and_confirmation(backend, text
     (action,) = _public_actions(state, "es")
     assert action["kind"] == "close_day"
     assert closure.items() <= action["campos"].items()
+
+
+@pytest.mark.parametrize(
+    ("language", "text", "answer"),
+    [
+        (
+            "es",
+            "Completé mi ejercicio de hoy",
+            "¿Confirmas que registre tu sesión del 2026-12-12 (30 minutos)?",
+        ),
+        (
+            "en",
+            "I completed my exercise today",
+            "Can you confirm the record of your session on 2026-12-12 (30 minutes)?",
+        ),
+    ],
+)
+async def test_exercise_proposal_mentions_only_the_confirmable_session(
+    backend, language, text, answer
+):
+    from app.api.routes.chat import _public_actions
+    from app.safety.vita_delivery import classify_output
+
+    requests, server = backend
+
+    async def propose(request):
+        data = json.loads(request.content)
+        data["protocol"] = {"step": "exercise", "day": 41, "localDate": "2026-12-12", "minutes": 30}
+        return httpx.Response(200, json={"token": TOKEN, "expiresAt": _expires(), "data": data})
+
+    server["propose"] = propose
+    graph, _ = capture_graph(
+        call("complete_exercise", {"when": "today"}, "p"), AIMessage(content="No")
+    )
+    state = await graph.ainvoke(
+        {"input": text}, config=config("text", vita_safety=True, language=language)
+    )
+    assert len(requests) == 1
+    assert state["messages"][-1].content == answer
+    assert _public_actions(state, language)[0]["kind"] == "complete_exercise"
+    turn = state["messages"][:-1]
+    assert classify_output(answer.replace("30", "31"), turn=turn) == "engine_decision"
+    assert classify_output("Aumenta tu sesión a 30 minutos.", turn=turn) == "engine_decision"
+    assert classify_output("Tu plan incluye 30 minutos.", turn=turn) == "engine_decision"
 
 
 async def test_unknown_food_requests_clarification_without_saving(backend):
