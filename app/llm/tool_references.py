@@ -3,7 +3,7 @@
 import json
 from uuid import UUID, uuid4
 
-from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
 from app.safety.provider_privacy import tool_references
 
@@ -22,18 +22,27 @@ async def invoke_with_tool_references(model, prompt: list[BaseMessage]) -> AIMes
     references: dict[str, str] = {}
     owners: dict[str, str] = {}
     prepared = []
-    for message in prompt:
+    current = max((i for i, m in enumerate(prompt) if isinstance(m, HumanMessage)), default=0)
+    for index, message in enumerate(prompt):
+        if index < current and message.name == "get_my_medications":
+            prepared.append(message)
+            continue
         if isinstance(message, ToolMessage) and message.name in _READS:
             collection, tool, _ = _READS[message.name]
             try:
                 result = json.loads(message.content) if isinstance(message.content, str) else None
                 rows = result["data"][collection] if result and result["status"] == "ok" else []
+                key = "id"
+                if message.name == "get_my_medications":
+                    # Treatment IDs cannot identify one occurrence of a repeat regimen.
+                    key = "doseId"
+                    rows = [d for treatment in rows for d in treatment["doses"] if d.get(key)]
                 for row in rows:
-                    original = str(UUID(row["id"]))
+                    original = str(UUID(row[key]))
                     alias = str(uuid4())
                     references[alias], owners[alias] = original, tool
-                    row["id"] = alias
-            except (TypeError, ValueError, KeyError):
+                    row[key] = alias
+            except (TypeError, ValueError, KeyError, AttributeError):
                 pass
             else:
                 if rows:

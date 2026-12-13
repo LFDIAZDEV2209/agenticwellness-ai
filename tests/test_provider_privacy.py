@@ -761,3 +761,50 @@ def test_redaction_is_linear_on_long_unbroken_text(unit):
 )
 def test_id_label_followed_by_copula_is_redacted(text, expected):
     assert redact_text(text) == expected
+
+
+@pytest.mark.parametrize("action", ["snooze_dose", "record_medication_dose"])
+async def test_medication_reference_selects_occurrence_not_treatment(provider_settings, action):
+    from app.vita.contracts import MedicationDose
+
+    ids = [f"ad5f9cb7-a6f8-4491-bb5d-627801f11a9{i}" for i in range(3)]
+    doses = [
+        MedicationDose.model_validate(
+            {
+                "doseId": ids[n],
+                "scheduledAt": f"2026-12-13T{n}0:00:00Z",
+                "status": "pending",
+                "occurredAt": None,
+            }
+        ).model_dump(mode="json")
+        for n in (1, 2)
+    ]
+    result = {"status": "ok", "data": {"treatments": [{"id": ids[0], "doses": doses}]}}
+
+    def transport(request):
+        body = json.loads(request.content)
+        assert all(i not in str(body) for i in ids)
+        row = json.loads(body["messages"][-1]["content"])["data"]["treatments"][0]
+        refs = [d["doseId"] for d in row["doses"]]
+        assert refs[0] != refs[1]
+        return _openai_reply(
+            calls=[
+                {
+                    "id": "call_select",
+                    "type": "function",
+                    "function": {"name": action, "arguments": json.dumps({"dose_id": refs[1]})},
+                }
+            ]
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
+        answer = await invoke_with_tool_references(
+            _model_for_http("openai", http),
+            [
+                HumanMessage(content="Pospón el aviso 15 minutos"),
+                ToolMessage(
+                    name="get_my_medications", tool_call_id="call_local", content=json.dumps(result)
+                ),
+            ],
+        )
+    assert answer.tool_calls[0]["args"]["dose_id"] == ids[2]

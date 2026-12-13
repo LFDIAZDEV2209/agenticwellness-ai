@@ -188,6 +188,7 @@ class VitalsRecord(RecordDto):
 
 
 class MedicationDose(RecordDto):
+    dose_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     scheduled_at: AwareDatetime
     status: Literal["pending", "taken", "omitted", "cancelled"]
     occurred_at: AwareDatetime | None

@@ -62,11 +62,18 @@ def _route_after_tools(state: AgentState, *, voice_answer: bool) -> str:
         return END
     if not voice_answer:
         return "agent"
+    from app.vita.routing import capture_query
+
     latest = takewhile(lambda message: isinstance(message, ToolMessage), reversed(messages))
     # La lista devuelve IDs autorizados. El modelo puede usar uno para leer el
     # documento dentro del mismo turno, antes de comenzar el audio final.
     if not state.get("tool_budget_exhausted") and any(
-        message.name == "list_my_documents" and message.status != "error" for message in latest
+        message.status != "error"
+        and (
+            message.name == "list_my_documents"
+            or (message.name == "get_my_medications" and capture_query(state.get("input", "")))
+        )
+        for message in latest
     ):
         return "agent"
     return "answer"

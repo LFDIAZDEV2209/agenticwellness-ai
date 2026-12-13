@@ -955,3 +955,60 @@ async def test_prn_confirmed_in_next_turn_only(backend):
     await graph.ainvoke({"input": "sí"}, config=config("text", execution="exec-2"))
     [confirmation] = bodies(requests, "confirm")
     assert confirmation["token"] == TOKEN
+
+
+async def test_voice_snooze_reads_then_proposes_before_final_answer(backend):
+    from langchain_core.tools import tool
+
+    requests, _ = backend
+
+    @tool("get_my_medications")
+    def read() -> str:
+        """Synthetic pending occurrence."""
+        return json.dumps(
+            {
+                "status": "ok",
+                "data": {
+                    "treatments": [
+                        {
+                            "doses": [
+                                {
+                                    "doseId": OWNER,
+                                    "scheduledAt": "2026-12-12T09:00:00Z",
+                                    "status": "pending",
+                                }
+                            ]
+                        }
+                    ]
+                },
+            }
+        )
+
+    model = RecordingFakeModel(
+        responses=[
+            call("get_my_medications", {}, "r"),
+            call(
+                "snooze_dose",
+                {"dose_id": OWNER, "scheduled_at": "2026-12-12T09:00:00Z", "snooze_minutes": 15},
+                "s",
+            ),
+            AIMessage(content="¿Confirmas que posponga el aviso?"),
+        ]
+    )
+    graph = build_graph(
+        model=model,
+        tools=[read, TOOLS_BY_NAME["snooze_dose"]],
+        checkpointer=MemorySaver(),
+        final_after_tools=True,
+    )
+    text = "Pospón el recordatorio de mi toma pendiente 15 minutos"
+    state = await graph.ainvoke(
+        {"input": text},
+        config=config(
+            "voice", voice_user_text=text, user_message_id="voice:s1:3:user", vita_safety=True
+        ),
+    )
+    [proposal] = bodies(requests, "propose")
+    assert proposal["doseId"] == OWNER and proposal["snoozeMinutes"] == 15
+    assert has_pending_proposals(state)
+    assert not bodies(requests, "confirm")

@@ -78,6 +78,7 @@ from app.vita.context_builder import (
 from app.vita.routing import (
     LEGACY_APPLICATION_NAME,
     application_name_reply,
+    capture_query,
     headache_report,
     plan_reason_topic,
     service_query,
@@ -91,6 +92,15 @@ logger = logging.getLogger(__name__)
 # enlazar sus tools: el canal (chat, voz, WhatsApp) recibe un texto seguro y
 # el backend puede distinguirlo de una respuesta normal sin parsear el texto.
 TOOL_CATALOG_ERROR_CODE = "tool_catalog_unavailable"
+
+
+def _voice_record_tools(state: AgentState) -> tuple[str, ...]:
+    topic = state.get("record_topic")
+    reads = RECORD_TOPIC_TOOLS.get(topic, ())
+    if topic == "medications" and capture_query(state.get("input", "")):
+        # Still intersected with enabled tools, channel and safety at binding and execution.
+        return (*reads, "snooze_dose", "record_medication_dose")
+    return reads
 
 
 def _latest_user_text(messages: list[BaseMessage]) -> str:
@@ -476,7 +486,7 @@ def make_agent_node(
         configurable = get_config().get("configurable", {})
         voice = configurable.get("message_channel") == "voice"
         protected = configurable.get("vita_safety") is True
-        record_tools = RECORD_TOPIC_TOOLS.get(state.get("record_topic"), ()) if voice else ()
+        record_tools = _voice_record_tools(state) if voice else ()
         first_plan = (
             not final_response
             and bool(record_tools)
@@ -1008,9 +1018,7 @@ def make_tools_node(
         # Misma política que al enlazar: una tool fuera del canal no se ejecuta
         # aunque el modelo la pida (p. ej. argumentos/tool_calls manipulados).
         selected = filter_for_channel(_active_tools(tools, profile), channel)
-        record_tools = (
-            RECORD_TOPIC_TOOLS.get(state.get("record_topic"), ()) if channel == "voice" else ()
-        )
+        record_tools = _voice_record_tools(state) if channel == "voice" else ()
         if record_tools:
             selected = [tool for tool in selected if tool.name in record_tools]
         allowed = {tool.name for tool in selected}

@@ -325,7 +325,9 @@ async def snooze_dose(
     snooze_minutes: Literal[15, 30],
     state: Annotated[dict, InjectedState],
 ) -> ToolResult:
-    """Propón posponer el aviso de get_my_medications. Pide 15 o 30 minutos. Sin cambiar dosis."""
+    """Propón posponer el aviso 15 o 30 minutos. Lee primero get_my_medications y usa
+    doseId y scheduledAt de la misma toma pendiente en treatments[].doses[], nunca el id del
+    tratamiento. Si hay varias posibles, pregunta la hora. No cambies la dosis."""
     text = confirmation_text(state, get_config().get("configurable", {}))
     if not re.search(
         r"\b(?:posp[oó]n(?:er)?|aplaza(?:r)?|snooze|postpone)\b", text, re.I
