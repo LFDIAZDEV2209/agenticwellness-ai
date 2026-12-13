@@ -85,6 +85,20 @@ def matches_session(text, session):
     )
 
 
+def matches_water_goal(response, water_ml):
+    text = response.get("reply", "").replace("*", "")
+    amounts = re.findall(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(ml|litros?|l)\b", text, re.I)
+    return (
+        type(water_ml) is int
+        and water_ml > 0
+        and all(
+            a.get("type") == "navigate" and a.get("destination") == "nutrition"
+            for a in response.get("actions") or []
+        )
+        and [(n, unit.lower()) for n, unit in amounts] == [(str(water_ml), "ml")]
+    )
+
+
 def matches_streak(text, streak):
     return re.findall(r"\bracha\b[^\d.!?]{0,35}(\d+)\s*días?\b", text, re.I) == [str(streak)]
 
@@ -259,6 +273,12 @@ def run(client, confirm, photo, latency, motor=False):
         check(
             "streak",
             lambda: require(matches_streak(chat("¿Cuál es mi racha?")["reply"], data["streak"])),
+        )
+        check(
+            "water_goal",
+            lambda: require(
+                matches_water_goal(chat("¿Cuál es mi meta de agua?"), data["nutrition"]["waterMl"])
+            ),
         )
         require(data["todayLocalDate"] == read_day()["todayLocalDate"])
 

@@ -55,3 +55,15 @@ La espera hasta el primer audio de la **respuesta** fue de 3767 y 3779 ms desde 
 ### U13 y menú
 
 El modo `--motor` comprobó contra el día local de la cuenta las cuatro comidas con sus porciones, la sesión y la racha. Dos consultas adicionales de progreso coincidieron en día y racha, sin atribuir cinco días de actividad. La búsqueda literal de puntos y nivel no confirmó ambos campos juntos en esas dos respuestas.
+
+### Control del 13 de diciembre en dev
+
+Una muestra por consulta, con el mismo script y sin reutilizar hilo. Los tiempos son de cliente y no incluyen la autenticación. La medición corresponde al periodo anterior a la finalización del despliegue de 2407c5c.
+
+| Consulta | Primer contenido (ms) | Total (ms) |
+|---|---:|---:|
+| Plan nutricional | 297 | 327 |
+| Ejercicio de hoy | 269 | 295 |
+| Fibra alimentaria | 5711 | 5744 |
+
+Con 2407c5c ya desplegado, las consultas sobre cuánta agua tomar hoy y la meta de agua devolvieron la cifra exacta del plan en 430 y 410 ms de tiempo total de cliente por chat sin streaming. Antes tardaron 5250 y 3620 ms y ninguna incluyó la meta del Motor. No se hicieron nuevas mediciones de voz en esta ronda.

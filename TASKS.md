@@ -14,7 +14,7 @@
 - [x] N1 · Selección de burbuja y presupuesto. 263254b y backend 09a0d078. Integración de las cinco pantallas en 4ad8a83 y backend 035f78da. El filtro de dd9fb14 descarta el tema anterior. Pasaron las 20 pruebas de burbuja y 357 de la selección .NET, con nueve omitidas.
 - [x] N2 · Revisiones del plan, cifras y explicaciones por módulo. 7f82f37 y 227442f. Pasaron 129 pruebas de explicaciones, actividad, conversación, entrega del Motor y burbuja.
 - [!] N3 · Saludo configurable en backend d678a1b9. El proveedor rechaza el primer mensaje personalizado.
-- [x] N-R1 · Alimentos de texto y foto en campos.items. Ver backend 5c9c9271 y docs/vita-intake-items.md. Verificación remota pendiente de la migración y del despliegue de ambos servicios.
+- [x] N-R1 · Alimentos de texto y foto en campos.items. Ver backend 5c9c9271 y docs/vita-intake-items.md. La migración ya llegó a dev. En 2407c5c se verificó la propuesta de pan integral y manzana. La lectura posterior requiere recuperar el snapshot.
 - [x] VA · Tras el despliegue de 35be4c8 pasaron las cuatro comidas, la sesión y la racha por API. La verificación de pantalla sigue asignada a la app.
 - [x] F1-S5 · Verificar el registro desde la ruta de lectura del paciente tras repetir la confirmación. Ocho operaciones probadas con transporte simulado. La ejecución real es parcial.
 - [x] U12 · Distinguir el saludo inicial del paciente de una pregunta sin respuesta en el canal de voz. Adaptador HTTP probado en español e inglés.
@@ -22,3 +22,5 @@
 - [x] F1-S3 · Corregir propuestas de ejercicio y paso del protocolo, acento de «pospón» y lectura de ánimo en cuentas Motor 365.
 - [x] P0 · Ánimo y síntomas en perfil de cinco pasos. Correcciones de backend 785772c9 y 67fcf0ed. La prueba de lectura de ánimo distingue el recibo del protocolo del recibo anterior.
 - [x] P0 · Alimentos. Coincidencia exacta de nombres de Motor en backend 52e3e10c y petición de aclaración en Vita ante VITA_CAPTURE_UNKNOWN_FOOD.
+- [x] P0 · Meta de agua en a41cac9. Verificada en dev con dos consultas y navegación a Nutrición. El script --motor contrasta la cantidad y descarta propuestas de escritura.
+- [x] F1-S5 · En dev con ai-service 2407c5c se verificaron las confirmaciones de síntoma, paso de signos vitales y ejercicio. Los reintentos devolvieron el mismo recibo y la lectura del paciente reflejó cada registro.

@@ -9,6 +9,7 @@ from scripts.vita_actions_smoke import (
     matches_meal,
     matches_session,
     matches_streak,
+    matches_water_goal,
     run,
 )
 
@@ -52,7 +53,14 @@ def test_day_numbers_are_not_evidence_for_activity_or_streak():
 @pytest.mark.parametrize("rollover", [False, True])
 def test_motor_mode_checks_same_day_without_proposing_changes(rollover, capsys):
     dates = iter(["today", "tomorrow" if rollover else "today"])
-    replies = iter([MENU, "Movilidad 17 minutos", "Tu racha actual es de 0 días."])
+    replies = iter(
+        [
+            MENU,
+            "Movilidad 17 minutos",
+            "Tu racha actual es de 0 días.",
+            "Tu meta de agua es de 2750 ml.",
+        ]
+    )
 
     def respond(request):
         if request.method == "GET":
@@ -64,6 +72,7 @@ def test_motor_mode_checks_same_day_without_proposing_changes(rollover, capsys):
                     "mealPlan": {"meals": [MEAL]},
                     "exercise": SESSION,
                     "streak": 0,
+                    "nutrition": {"waterMl": 2750},
                 },
             )
         assert request.url.path == "/chat"
@@ -191,3 +200,13 @@ def test_same_receipt_cannot_hide_missing_or_duplicate_water(water):
         confirm_capture(
             client, {"kind": "record_water", "proposalId": "proposal", "campos": {"amountMl": 250}}
         )
+
+
+def test_water_goal_requires_only_the_plan_amount_without_proposals():
+    correct = {"reply": "Tu meta de agua es de **2750 ml**."}
+    assert matches_water_goal(correct, 2750)
+    shortcut = {"type": "navigate", "destination": "nutrition"}
+    assert matches_water_goal(dict(correct, actions=[shortcut]), 2750)
+    assert not matches_water_goal(correct, 750)
+    assert not matches_water_goal({"reply": "2 litros o 2750 ml"}, 2750)
+    assert not matches_water_goal(dict(correct, actions=[{"type": "capture_proposal"}]), 2750)
