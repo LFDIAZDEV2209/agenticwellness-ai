@@ -16,3 +16,4 @@
 - [!] N3 · Saludo configurable en backend d678a1b9. El proveedor rechaza el primer mensaje personalizado.
 - [!] N-R1 y N-R2 · Contrato de historial propuesto en backend 062cc171. Se requiere ampliar persistencia y API.
 - [!] VA · Contrastar cada porción, la sesión y la racha del mismo día en dev mediante consultas de la cuenta de prueba. En dev pasaron tres comidas, ejercicio y racha. Falta repetir el almuerzo tras desplegar. Ver BLOCKERS.md de ai-service. La verificación de pantalla sigue asignada a la app.
+- [x] F1-S5 · Verificar el registro desde la ruta de lectura del paciente tras repetir la confirmación. Ocho operaciones probadas con transporte simulado. La ejecución real continúa bloqueada.

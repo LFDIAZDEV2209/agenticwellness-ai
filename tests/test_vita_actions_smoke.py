@@ -3,7 +3,14 @@ import json
 import httpx
 import pytest
 
-from scripts.vita_actions_smoke import matches_meal, matches_session, matches_streak, run
+from scripts.vita_actions_smoke import (
+    CASES,
+    confirm_capture,
+    matches_meal,
+    matches_session,
+    matches_streak,
+    run,
+)
 
 MEAL = {
     "name": {"es": "desayuno"},
@@ -68,3 +75,107 @@ def test_motor_mode_checks_same_day_without_proposing_changes(rollover, capsys):
     ) as client:
         assert run(client, None, None, False, motor=True) == int(rollover)
     assert "Yogur" not in capsys.readouterr().out
+
+
+def snapshot(meal_code, **values):
+    row = dict(mealCode=meal_code, localDate="today", **values)
+    return {"todayLocalDate": "today", "todayTasks": [{"content": {"nutritionIntakeLogs": [row]}}]}
+
+
+@pytest.mark.parametrize(
+    ("kind", "entity", "fields", "state"),
+    [
+        ("record_water", "water", {}, snapshot("agua", waterMl=550)),
+        (
+            "record_meal",
+            "nutrition_intake_log",
+            {"calories": 130, "proteinG": 4},
+            snapshot("des", calories=130, proteinG=4),
+        ),
+        (
+            "record_symptom",
+            "medication_effect_report",
+            {},
+            [{"id": "ref", "symptom": "cansancio", "severity": "mild"}],
+        ),
+        (
+            "record_checkin",
+            "daily_checkin",
+            {"localDate": "today"},
+            {"todayLocalDate": "today", "todayTasks": [{"emotionalAssessment": {"moodScore": 4}}]},
+        ),
+        (
+            "snooze_dose",
+            "medication_reminder",
+            {},
+            {"doses": [{"id": "ref", "status": "pending", "snoozedUntil": "2026-12-12T14:15:00Z"}]},
+        ),
+        (
+            "complete_protocol_step",
+            "protocol_vitals",
+            {"localDate": "today"},
+            {"today": {"localDate": "today", "steps": {"vitals": 3}}},
+        ),
+        (
+            "complete_exercise",
+            "protocol_exercise",
+            {"localDate": "today"},
+            {"today": {"localDate": "today", "steps": {"exercise": 5}}},
+        ),
+        (
+            "close_day",
+            "motor_day",
+            {"day": 41, "localDate": "today"},
+            {
+                "sync": {
+                    "logs": [
+                        {"day": 41, "date": "today", "adherence": 0.9, "completedExercise": True}
+                    ]
+                }
+            },
+        ),
+    ],
+)
+def test_capture_reads_patient_state_after_retry(kind, entity, fields, state):
+    calls = []
+
+    def handler(request):
+        calls.append(request.method)
+        if request.method == "POST":
+            assert request.url.path == "/vita/me/capture/confirm"
+            assert json.loads(request.content) == {"proposalId": "proposal", "confirmed": True}
+            body = {"receiptId": "receipt", "entityId": "ref", "entityType": entity}
+        elif len(calls) == 1:
+            body = snapshot("agua", waterMl=300)
+        else:
+            body = state
+        return httpx.Response(200, json=body)
+
+    proposal = {"kind": kind, "proposalId": "proposal", "campos": CASES[kind][1] | fields}
+    with httpx.Client(
+        base_url="https://test.invalid", transport=httpx.MockTransport(handler)
+    ) as client:
+        confirm_capture(client, proposal)
+    assert calls == (["GET"] if kind == "record_water" else []) + ["POST", "POST", "GET"]
+
+
+@pytest.mark.parametrize("water", [300, 800])
+def test_same_receipt_cannot_hide_missing_or_duplicate_water(water):
+    readings = iter([300, water])
+
+    def handler(request):
+        if request.method == "GET":
+            return httpx.Response(200, json=snapshot("agua", waterMl=next(readings)))
+        return httpx.Response(
+            200, json={"receiptId": "receipt", "entityId": "ref", "entityType": "water"}
+        )
+
+    with (
+        httpx.Client(
+            base_url="https://test.invalid", transport=httpx.MockTransport(handler)
+        ) as client,
+        pytest.raises(ValueError, match="unexpected_result"),
+    ):
+        confirm_capture(
+            client, {"kind": "record_water", "proposalId": "proposal", "campos": {"amountMl": 250}}
+        )

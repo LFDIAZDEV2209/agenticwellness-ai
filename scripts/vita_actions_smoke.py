@@ -89,6 +89,92 @@ def matches_streak(text, streak):
     return re.findall(r"\bracha\b[^\d.!?]{0,35}(\d+)\s*días?\b", text, re.I) == [str(streak)]
 
 
+READBACK = {
+    "record_water": ("program/me/snapshot", "water"),
+    "record_meal": ("program/me/snapshot", "nutrition_intake_log"),
+    "record_checkin": ("program/me/snapshot", "daily_checkin"),
+    "record_symptom": ("me/medications/effects", "medication_effect_report"),
+    "snooze_dose": ("me/medications", "medication_reminder"),
+    "complete_protocol_step": ("people/me/protocol-rewards", "protocol_"),
+    "complete_exercise": ("people/me/protocol-rewards", "protocol_exercise"),
+    "close_day": ("people/me/plan?includeSync=true&historyDays=7", "motor_day"),
+}
+
+
+def intake(snapshot, code):
+    (logs,) = [
+        task["content"]["nutritionIntakeLogs"]
+        for task in snapshot["todayTasks"]
+        if (task.get("content") or {}).get("nutritionIntakeLogs") is not None
+    ]
+    rows = [row for row in logs if row["mealCode"] == code]
+    require(len(rows) <= 1)
+    if rows:
+        require(rows[0]["localDate"] == snapshot["todayLocalDate"])
+        return rows[0]
+    return {}
+
+
+def confirm_capture(client, proposal):
+    kind, fields = proposal["kind"], proposal["campos"]
+    path, entity = READBACK[kind]
+    if kind == "complete_protocol_step":
+        entity += fields["step"]
+
+    def read():
+        return client.get(path).raise_for_status().json()
+
+    def save():
+        payload = {"proposalId": proposal["proposalId"], "confirmed": True}
+        return client.post("vita/me/capture/confirm", json=payload).raise_for_status().json()
+
+    if kind == "record_water":
+        before = read()
+        previous = intake(before, "agua").get("waterMl", 0)
+        require(isinstance(previous, int))
+
+    receipt = save()
+    require(
+        receipt.get("receiptId") and receipt.get("entityId") and receipt["entityType"] == entity
+    )
+    require(receipt == save())
+    saved = read()
+    if kind == "record_water":
+        require(before["todayLocalDate"] == saved["todayLocalDate"])
+        require(intake(saved, "agua")["waterMl"] == previous + fields["amountMl"])
+    elif kind == "record_meal":
+        meal = intake(saved, fields["mealCode"])
+        require("calories" in fields)
+        for key in ("calories", "proteinG", "carbsG", "fatG", "fiberG"):
+            if key in fields:
+                require(meal[key] == fields[key])
+    elif kind == "record_checkin":
+        require(saved["todayLocalDate"] == fields["localDate"])
+        require(
+            any(
+                (task.get("emotionalAssessment") or {}).get("moodScore") == fields["moodScore"]
+                for task in saved["todayTasks"]
+            )
+        )
+    elif kind == "record_symptom":
+        (report,) = [r for r in saved if r["id"] == receipt["entityId"]]
+        require(all(report[k] == fields[k] for k in ("symptom", "severity")))
+    elif kind == "snooze_dose":
+        (dose,) = [d for d in saved["doses"] if d["id"] == receipt["entityId"]]
+        require(dose["status"] == "pending" and dose.get("snoozedUntil"))
+    elif kind == "close_day":
+        (log,) = [row for row in saved["sync"]["logs"] if row["day"] == fields["day"]]
+        require(
+            log["date"] == fields["localDate"]
+            and log["adherence"] == fields["adherence"]
+            and log["completedExercise"] is fields["completedExercise"]
+        )
+    else:
+        today = saved["today"]
+        require(today["localDate"] == fields["localDate"])
+        require(fields.get("step", "exercise") in today["steps"])
+
+
 def run(client, confirm, photo, latency, motor=False):
     def chat(message, attachment=None, thread=None):
         body = {
@@ -194,15 +280,7 @@ def run(client, confirm, photo, latency, motor=False):
         fields = proposal["campos"]
         require(all(fields.get(k) == v for k, v in expected.items()))
         if confirm == kind and not attachment:
-            payload = dict(proposalId=proposal["proposalId"], confirmed=True)
-
-            def save():
-                return (
-                    client.post("vita/me/capture/confirm", json=payload).raise_for_status().json()
-                )
-
-            receipt = save()
-            require(receipt.get("receiptId") and receipt.get("entityId") and receipt == save())
+            confirm_capture(client, proposal)
 
     def meal_photo():
         thread = str(uuid.uuid4())
