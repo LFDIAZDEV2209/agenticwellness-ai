@@ -108,6 +108,12 @@ def snapshot(meal_code, **values):
             {"todayLocalDate": "today", "todayTasks": [{"emotionalAssessment": {"moodScore": 4}}]},
         ),
         (
+            "record_checkin",
+            "emotional_record",
+            {"localDate": "today"},
+            {"todayLocalDate": "today", "todayTasks": [{"emotionalAssessment": {"moodScore": 4}}]},
+        ),
+        (
             "snooze_dose",
             "medication_reminder",
             {},
@@ -148,6 +154,8 @@ def test_capture_reads_patient_state_after_retry(kind, entity, fields, state):
             assert request.url.path == "/vita/me/capture/confirm"
             assert json.loads(request.content) == {"proposalId": "proposal", "confirmed": True}
             body = {"receiptId": "receipt", "entityId": "ref", "entityType": entity}
+        elif entity == "emotional_record" and request.url.path == "/people/me/protocol-rewards":
+            body = {"today": {"localDate": "today", "steps": ["emotional"]}}
         elif len(calls) == 1:
             body = snapshot("agua", waterMl=300)
         else:
@@ -159,7 +167,8 @@ def test_capture_reads_patient_state_after_retry(kind, entity, fields, state):
         base_url="https://test.invalid", transport=httpx.MockTransport(handler)
     ) as client:
         confirm_capture(client, proposal)
-    assert calls == (["GET"] if kind == "record_water" else []) + ["POST", "POST", "GET"]
+    expected = (["GET"] if kind == "record_water" else []) + ["POST", "POST", "GET"]
+    assert calls == expected + (["GET"] if entity == "emotional_record" else [])
 
 
 @pytest.mark.parametrize("water", [300, 800])

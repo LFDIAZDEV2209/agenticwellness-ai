@@ -134,9 +134,9 @@ def confirm_capture(client, proposal):
         require(isinstance(previous, int))
 
     receipt = save()
-    require(
-        receipt.get("receiptId") and receipt.get("entityId") and receipt["entityType"] == entity
-    )
+    require(receipt.get("receiptId") and receipt.get("entityId"))
+    motor_mood = kind == "record_checkin" and receipt["entityType"] == "emotional_record"
+    require(receipt["entityType"] == entity or motor_mood)
     require(receipt == save())
     saved = read()
     if kind == "record_water":
@@ -154,6 +154,9 @@ def confirm_capture(client, proposal):
             if key in fields:
                 require(meal[key] == fields[key])
     elif kind == "record_checkin":
+        if motor_mood:
+            today = client.get("people/me/protocol-rewards").raise_for_status().json()["today"]
+            require(today["localDate"] == fields["localDate"] and "emotional" in today["steps"])
         require(saved["todayLocalDate"] == fields["localDate"])
         require(
             any(
