@@ -102,6 +102,9 @@ class Settings(BaseSettings):
     vita_turn_log_enabled: bool = True
     vita_context_token_budget: int = Field(default=12_000, ge=4_000, le=200_000)
     vita_voice_enabled: bool = False
+    # Vita proactiva (corte 1): kill switch de `/internal/agents/proactive/deliver`.
+    # Apagado por defecto en todos los entornos: con `false` el endpoint responde 503.
+    vita_proactive_enabled: bool = False
     vita_transcript_sync_enabled: bool = False
     vita_transcript_sync_timeout: float = Field(default=5, gt=0, le=10)
     vita_voice_transport_verified: bool = False
