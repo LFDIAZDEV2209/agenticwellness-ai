@@ -67,3 +67,19 @@ Una muestra por consulta, con el mismo script y sin reutilizar hilo. Los tiempos
 | Fibra alimentaria | 5711 | 5744 |
 
 Con 2407c5c ya desplegado, las consultas sobre cuánta agua tomar hoy y la meta de agua devolvieron la cifra exacta del plan en 430 y 410 ms de tiempo total de cliente por chat sin streaming. Antes tardaron 5250 y 3620 ms y ninguna incluyó la meta del Motor. No se hicieron nuevas mediciones de voz en esta ronda.
+
+### U14s · Control del 13 de diciembre tras el despliegue de b67fd67 y d4ecc3ee
+
+Dos rondas consecutivas contra dev, una petición por consulta y ronda, en hilos nuevos. La primera usó `scripts/vita_actions_smoke.py --latency`. La segunda midió el mismo recorrido con los eventos SSE de `POST /api/v1/chat/stream`. Las seis peticiones llegaron al final. Tiempos en milisegundos.
+
+| Consulta | Primer contenido / total, ronda 1 | Primer contenido / total, ronda 2 | tools, ronda 2 | answer, ronda 2 |
+|---|---:|---:|---:|---:|
+| Plan de nutrición | 290 / 304 | 287 / 304 | 66 | 9 |
+| Ejercicio | 624 / 673 | 389 / 403 | 184 | 1 |
+| Fibra alimentaria | 6580 / 6598 | 7364 / 7381 | 610 | 5363 |
+
+Para repetir la segunda medición, iniciar un reloj monotónico antes del POST, tomar el primer evento `message` con contenido y cerrar el reloj al recibir EOF. De los eventos `flow` con `phase=end`, conservar únicamente el nombre del nodo y `duration_ms`. No guardar mensajes, identificadores ni cabeceras.
+
+Los tiempos de los nodos son del servidor y los de extremo a extremo son del cliente. El nodo `answer` de conocimiento supera por sí solo el objetivo de 1500 ms. Incluye preparación, generación y validación. El evento no separa el tiempo hasta el primer token del proveedor del tiempo necesario para terminar y validar la respuesta. Tampoco permite asignar a la red toda la diferencia entre el total y los nodos. Para aislar ambas esperas se necesitan tiempos internos del proveedor. Se mantiene la comprobación íntegra antes de emitir texto al paciente.
+
+No se repitió la sesión de voz. Sigue pendiente reducir el tiempo de la primera contestación oral.
