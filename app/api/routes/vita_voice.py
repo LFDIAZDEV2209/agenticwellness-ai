@@ -41,6 +41,7 @@ from app.voice.language import (
     latest_user_index,
     valid_language_followup,
 )
+from app.voice.prefix import VoicePrefix
 from app.voice.store import VoiceBinding, VoiceContextError, voice_store
 from app.voice.turns import AdmittedVoiceGraph, _thread_slot, prepare_admitted_turn
 
@@ -404,6 +405,7 @@ async def completion(
         text_chars = 0
         state, completed = None, False
         emitter = VoiceSentenceEmitter(request.language)
+        prefix = VoicePrefix(request.language)
         next_access_check = time.monotonic() + 1
         failure: str | None = None
         graph = AdmittedVoiceGraph(
@@ -433,19 +435,31 @@ async def completion(
                         break
                     if mode == "values":
                         state = chunk
+                    elif mode == "messages":
+                        lead = prefix.feed(chunk, state, config["configurable"]["voice_user_text"])
+                        if lead:
+                            for token in prefix.tokens():
+                                await voice_store.check_current(admission)
+                                if first_token_ms is None:
+                                    first_token_ms = int((time.perf_counter() - started) * 1000)
+                                    collector.first_token_ms = first_token_ms
+                                text_chars += len(token)
+                                yield _chunk(admission.response_message_id, token)
                 message = _last_ai_message(state)
                 if message is None:
                     raise RuntimeError("voice_stream_incomplete")
-                # Solo se entrega el mensaje final que ya pasó el validador del grafo.
+                # The graph still validates the complete response and saves it for replay.
                 text = emitter.finish(
                     extract_message_text(message.content),
                     has_results=voice_turn_has_results(state),
                     allow_standalone=True,
                 )
+                text = prefix.finish(text)
                 if text:
                     await voice_store.check_current(admission)
-                    first_token_ms = int((time.perf_counter() - started) * 1000)
-                    collector.first_token_ms = first_token_ms
+                    if first_token_ms is None:
+                        first_token_ms = int((time.perf_counter() - started) * 1000)
+                        collector.first_token_ms = first_token_ms
                     text_chars += len(text)
                     yield _chunk(admission.response_message_id, text)
                 if not await voice_store.finish_admission(admission, "completed"):

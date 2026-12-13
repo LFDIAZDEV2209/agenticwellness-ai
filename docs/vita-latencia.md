@@ -83,3 +83,11 @@ Para repetir la segunda medición, iniciar un reloj monotónico antes del POST, 
 Los tiempos de los nodos son del servidor y los de extremo a extremo son del cliente. El nodo `answer` de conocimiento supera por sí solo el objetivo de 1500 ms. Incluye preparación, generación y validación. El evento no separa el tiempo hasta el primer token del proveedor del tiempo necesario para terminar y validar la respuesta. Tampoco permite asignar a la red toda la diferencia entre el total y los nodos. Para aislar ambas esperas se necesitan tiempos internos del proveedor. Se mantiene la comprobación íntegra antes de emitir texto al paciente.
 
 No se repitió la sesión de voz. Sigue pendiente reducir el tiempo de la primera contestación oral.
+
+### F2-S1 · 13 de diciembre · Custom LLM
+
+En la ruta preparada de conocimiento público, el servidor conserva los tokens de la primera frase hasta validar un límite estable y el contenido. Envía esos tokens SSE mientras el modelo sigue generando. Revalida la vigencia del turno antes de cada envío. La respuesta completa sigue pasando la política del grafo y el resto se envía sin repetir el prefijo. Los números, datos del paciente, planificación de herramientas y texto sujeto a reformateo esperan la validación final.
+
+La prueba ASGI mantiene al modelo sintético bloqueado después de la primera frase. En la versión anterior el proveedor no recibía contenido hasta liberar el modelo. Ahora recibe la frase completa dentro de la espera de 1,2 s del test y puede interrumpir la generación sin oír el resto. La prueba con resultados numéricos sigue sin emitir anticipadamente. Es una prueba de orden de entrega local, sin medir inferencia, red ni síntesis del proveedor.
+
+Pendiente medir en dev tras despliegue. Comparar first_token_ms y duración de vita_turn del canal voice con el primer audio de la respuesta, medido desde el fin del habla. No contar el saludo. El acceso de lectura a CloudWatch requiere renovar la sesión de AWS.

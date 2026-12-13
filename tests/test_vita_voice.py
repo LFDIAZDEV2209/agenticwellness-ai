@@ -818,6 +818,7 @@ async def test_revocation_during_http_asgi_generation_cancels_tool(rig, caplog):
 
 
 class StreamingFinalModel(RecordingFakeModel):
+    lead: str = "**Tu resultado fue 9.**"
     release: Any = Field(default_factory=asyncio.Event)
     waiting_for_release: Any = Field(default_factory=asyncio.Event)
 
@@ -833,7 +834,8 @@ class StreamingFinalModel(RecordingFakeModel):
                 ]
             )
         )
-        yield ChatGenerationChunk(message=AIMessageChunk(content="**Tu resultado fue 9.**"))
+        for token in (self.lead[:8], self.lead[8:]):
+            yield ChatGenerationChunk(message=AIMessageChunk(content=token))
         yield ChatGenerationChunk(message=AIMessageChunk(content=" "))
         self.waiting_for_release.set()
         await self.release.wait()
@@ -1050,17 +1052,27 @@ async def test_changed_previous_prefix_is_rejected_with_safe_diagnostics(rig, ca
     assert "fixture" not in rejection and SECRET not in rejection
 
 
-async def test_http_asgi_withholds_audio_until_generation_completes(rig):
-    @tool("get_current_time")
-    def internal_read() -> str:
+@pytest.mark.parametrize(
+    ("stream_public", "interrupt"), [(False, False), (True, False), (True, True)]
+)
+async def test_http_asgi_streams_only_validated_public_sentence(rig, stream_public, interrupt):
+    name = "retrieve_knowledge" if stream_public else "get_current_time"
+    lead = (
+        "La fibra se encuentra en alimentos vegetales." if stream_public else "Tu resultado fue 9."
+    )
+
+    @tool(name)
+    def internal_read(query: str = "") -> str:
         """Lectura interna preparada en código, nunca narrada al proveedor."""
         return "INTERNAL_TOOL_PLANNING"
 
     model = StreamingFinalModel(responses=[AIMessage(content="unused")])
+    if stream_public:
+        model.lead = lead
     graph = build_graph(
         model=model,
         tools=[internal_read],
-        prepare_tools=["get_current_time"],
+        prepare_tools=[name],
         checkpointer=rig.graph.checkpointer,
     )
     rig.resolver.side_effect = None
@@ -1102,16 +1114,24 @@ async def test_http_asgi_withholds_audio_until_generation_completes(rig):
     async def send(message):
         if message["type"] == "http.response.body":
             bodies.append(message.get("body", b""))
-            if b"Tu resultado fue 9." in bodies[-1]:
+            if lead[8:].encode() in bodies[-1]:
+                if interrupt:
+                    rig.store.receipts[1].status = "cancelled"
                 first_content.set()
 
     task = asyncio.create_task(rig.app(scope, receive, send))
     try:
         await asyncio.wait_for(model.waiting_for_release.wait(), 3)
-        assert not first_content.is_set()
-        assert b"Tu resultado" not in b"".join(bodies)
-        assert rig.store.receipts[1].status == "running"
-        assert not task.done()
+        if stream_public:
+            await asyncio.wait_for(first_content.wait(), 1.2)
+        else:
+            assert not first_content.is_set()
+            assert b"Tu resultado" not in b"".join(bodies)
+        if not interrupt:
+            assert rig.store.receipts[1].status == "running"
+            assert not task.done()
+        else:
+            await asyncio.wait_for(task, 2)
     finally:
         model.release.set()
         await asyncio.wait_for(task, 3)
@@ -1123,7 +1143,10 @@ async def test_http_asgi_withholds_audio_until_generation_completes(rig):
         if line.startswith("data: {")
     )
     snapshot = await graph.aget_state({"configurable": {"thread_id": "owner::shared"}})
-    assert spoken == "Tu resultado fue 9. ¿Te lo explico? Tercera frase."
+    if interrupt:
+        assert spoken == lead
+        return
+    assert spoken == lead + " ¿Te lo explico? Tercera frase."
     assert snapshot.values["messages"][-1].content == spoken
     assert "DETALLE_RECORTADO" not in response
     assert "INTERNAL_TOOL_PLANNING" not in response and "SECRET_REASONING" not in response
@@ -1206,3 +1229,35 @@ async def test_voice_greeting_never_restarts_the_welcome_or_asks_to_repeat(
         )
         == answer
     )
+
+
+@pytest.mark.parametrize(
+    ("scope", "text"),
+    [
+        ("patient", "La fibra se encuentra en alimentos vegetales. "),
+        ("program", "Tu meta es 1500 kcal. "),
+        ("program", "Tienes diabetes. "),
+        ("program", "Debes tomar ibuprofeno. "),
+        ("program", "Tu meta es 12."),
+        ("program", "Hola, soy Vita. "),
+    ],
+)
+def test_voice_prefix_holds_private_unsafe_and_partial_responses(scope, text):
+    from langchain_core.messages import ToolMessage
+
+    from app.voice.prefix import VoicePrefix
+
+    state = {
+        "messages": [
+            AIMessage(
+                content="",
+                additional_kwargs={"vita_prepared": True},
+                tool_calls=[{"name": "retrieve_knowledge", "id": "r", "args": {"scope": scope}}],
+            ),
+            ToolMessage(content="internal", tool_call_id="r", name="retrieve_knowledge"),
+        ]
+    }
+    prefix = VoicePrefix("es")
+    chunk = (AIMessageChunk(content=text), {"langgraph_node": "answer"})
+    assert not prefix.feed(chunk, state, "Consulta")
+    assert not list(prefix.tokens())
