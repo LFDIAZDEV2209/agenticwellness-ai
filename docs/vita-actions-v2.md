@@ -86,3 +86,13 @@ Un 400 o 422 indica datos inválidos o caducados. Un 401 o 403 exige revisar ses
 ```json
 {"id":"0a5907c5-e397-4849-8c60-288425138da4","message":"¿Repasamos juntos el menú de hoy?","action":{"type":"navigate","destination":"wellness-diet"}}
 ```
+
+### MED-2 · Declaración de toma por dolor de cabeza
+
+Una declaración en pasado como «Me tomé un acetaminofén porque me dolía la cabeza» consulta la pauta con el nombre literal aunque el paciente no diga «a demanda». Solo se usa el turno actual. Las señales de emergencia y las consultas clínicas siguen pasando por los controles de entrada. La herramienta no infiere cantidades, intervalos ni horarios.
+
+- Si el servidor devuelve una propuesta firmada, mostrar la tarjeta de `record_prn_dose`. Solo la confirmación explícita guarda la toma.
+- Si devuelve `VITA_CAPTURE_PRN_UNAVAILABLE`, explicar que no se encontró una pauta vigente y ofrecer registrar el dolor de cabeza. No hay tarjeta hasta conocer la intensidad. «Sí, leve» en el turno siguiente prepara `record_symptom` y necesita su propia confirmación.
+- Un error del servicio indica que no se pudo consultar la pauta. El límite diario o de intervalo conserva el mensaje de conflicto y la derivación al médico.
+
+En dev con ai-service 33c7a17 y backend 9b5d8e05 se reprodujo la respuesta genérica en 5,5 s con cero pautas. En local la entrada pasó la política y el enrutador anterior no activó captura. La herramienta exigía la expresión «a demanda» o PRN. En pruebas de redacción, la combinación de «medicamento» y «la toma» activaba el filtro de instrucciones y «prescription» el de tema clínico. La salida concreta del proveedor de dev no se inspeccionó. Las pruebas del nuevo recorrido usan el enrutador, el grafo y un transporte HTTP simulado en texto y voz, en ambos idiomas.

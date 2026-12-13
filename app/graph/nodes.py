@@ -79,6 +79,7 @@ from app.vita.routing import (
     LEGACY_APPLICATION_NAME,
     application_name_reply,
     capture_query,
+    headache_intake,
     headache_report,
     plan_reason_topic,
     service_query,
@@ -648,6 +649,25 @@ def make_agent_node(
             if protected and resolve_channel(configurable) in {"text", "voice"}
             else None
         )
+        report = configurable.get("voice_user_text") or utterance
+        if protected and not attachments and turn and isinstance(turn[-1], HumanMessage):
+            from app.vita.capture import PRN_TOOL, SYMPTOM_TOOL, headache_followup
+
+            name = headache_intake(report)
+            prior = state["messages"][: state.get("turn_start_index", 0)]
+            followup = headache_followup(prior, report)
+            tool = PRN_TOOL if name else SYMPTOM_TOOL
+            if (name or followup) and any(t.name == tool for t in active_tools):
+                args = {"name": name} if name else followup
+                return {
+                    "messages": [
+                        AIMessage(
+                            content="",
+                            tool_calls=[{"name": tool, "args": args, "id": f"report-{uuid4()}"}],
+                        )
+                    ]
+                }
+
         product_reply = application_name_reply(utterance, language) if voice else None
         if (
             protected
@@ -660,10 +680,11 @@ def make_agent_node(
                 "record_meal",
                 "close_day",
                 "record_prn_dose",
+                "record_symptom",
                 "confirm_capture",
             }
         ):
-            product_reply = product_reply or capture_confirmation(turn, language)
+            product_reply = product_reply or capture_confirmation(turn, language, report)
         workout = None
         action = command(configurable.get("voice_user_text") or utterance, state.get("workout"))
         if action and protected and channel in {"text", "voice"} and scope == "exercise":

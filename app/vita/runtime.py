@@ -18,7 +18,7 @@ from app.safety.vita_delivery import protected_input_reason
 from app.tools.registry import TOOLS_BY_NAME, legacy_tools
 from app.tools.retrieval import authorized_patient_id, make_retrieve_tool
 from app.tools.vita import RECORD_TOPIC_TOOLS, VITA_READ_TOOL_NAMES, VITA_RECORD_TOOL_NAMES
-from app.vita.capture import VITA_CAPTURE_TOOL_NAMES, has_pending_proposals
+from app.vita.capture import VITA_CAPTURE_TOOL_NAMES, has_pending_proposals, headache_followup
 from app.vita.client import VitaAccessError, read_catalog
 from app.vita.locking import LockedGraph
 from app.vita.routing import (
@@ -137,7 +137,12 @@ async def resolve_turn(
     # anterior. Usa el planificador con tools (no lecturas preparadas) en los tres
     # canales; la voz sigue respondiendo desde `answer` tras las tools.
     allow_capture = get_settings().vita_capture_enabled and configurable.get("user_id") == user_id
-    capture = allow_capture and (capture_query(text) or has_pending_proposals(previous_state))
+    report = configurable.get("voice_user_text") or text
+    capture = allow_capture and (
+        capture_query(report)
+        or has_pending_proposals(previous_state)
+        or bool(headache_followup(previous_state.get("messages", []), report))
+    )
     if capture:
         patient_retrieval = False
     record_topic = None

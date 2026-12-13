@@ -6,6 +6,7 @@ from decimal import Decimal
 from langchain_core.messages import ToolMessage
 
 from app.vita.capture import PENDING_ARTIFACT
+from app.vita.routing import headache_intake
 
 _LABELS = {
     "close_day": ("Cerrar el día", "Close day"),
@@ -196,7 +197,7 @@ def _day_confirmation(fields, language):
     )
 
 
-def prn_conflict(message, language):
+def prn_conflict(message, language, report):
     if message.name not in ("record_prn_dose", "confirm_capture"):
         return None
     try:
@@ -212,10 +213,37 @@ def prn_conflict(message, language):
         result = rows[0]
         if result.get("tool") != "record_prn_dose":
             return None
+    if message.name == "record_prn_dose" and result.get("code") in {
+        "tool_timeout",
+        "vita_capture_unavailable",
+        "vita_capture_forbidden",
+    }:
+        return (
+            "I couldn't check your plan. Nothing was logged. Please try again."
+            if language == "en"
+            else "No pude consultar tu pauta. No registré nada. ¿Lo intentamos de nuevo?"
+        )
+    if result.get("code") == "vita_capture_prn_unavailable":
+        if headache_intake(report):
+            return (
+                "I'm sorry your head hurt. I couldn't find this medication in your "
+                "as-needed plan, so I didn't log it. "
+                "Would you like to log the headache as mild, moderate or severe?"
+                if language == "en"
+                else "Siento que te haya dolido la cabeza. No encontré una pauta a demanda "
+                "para ese medicamento y no lo registré. "
+                "¿Quieres que anote el dolor de cabeza como leve, moderado o intenso?"
+            )
+        return (
+            "I couldn't find this medication in your as-needed plan. "
+            "Your doctor can add it if appropriate."
+            if language == "en"
+            else "No encontré una pauta a demanda vigente para ese medicamento. "
+            "Tu médico puede añadirla si corresponde."
+        )
     if result.get("code") not in (
         "vita_capture_prn_interval",
         "vita_capture_prn_limit",
-        "vita_capture_prn_unavailable",
     ):
         return None
     return (
@@ -225,11 +253,11 @@ def prn_conflict(message, language):
     )
 
 
-def capture_confirmation(turn, language):
+def capture_confirmation(turn, language, report=""):
     """Summarize one pending proposal, never a saved record or a plan target."""
     if not turn:
         return None
-    if conflict := prn_conflict(turn[-1], language):
+    if conflict := prn_conflict(turn[-1], language, report):
         return conflict
     actions = proposal_actions(turn, language)
     if len(actions) != 1 or actions[0]["requiresAdditionalConfirmation"]:
@@ -238,6 +266,15 @@ def capture_confirmation(turn, language):
     if action["kind"] != turn[-1].name:
         return None
     fields = action["campos"]
+    if action["kind"] == "record_symptom" and fields.get("symptom") in {
+        "dolor de cabeza",
+        "headache",
+    }:
+        return (
+            "Can I log the headache with the severity you reported?"
+            if language == "en"
+            else "¿Confirmas que anote el dolor de cabeza con la intensidad que indicaste?"
+        )
     if action["kind"] == "record_prn_dose":
         return (
             "Can you confirm logging the as-needed medication you just took?"

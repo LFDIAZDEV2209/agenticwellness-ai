@@ -1012,3 +1012,137 @@ async def test_voice_snooze_reads_then_proposes_before_final_answer(backend):
     assert proposal["doseId"] == OWNER and proposal["snoozeMinutes"] == 15
     assert has_pending_proposals(state)
     assert not bodies(requests, "confirm")
+
+
+@pytest.mark.parametrize(
+    ("language", "text", "answer", "symptom"),
+    [
+        ("es", "Me tomé un acetaminofén porque me dolía la cabeza", "Sí, leve", "dolor de cabeza"),
+        ("en", "I took acetaminophen for a headache", "Yes, mild", "headache"),
+    ],
+)
+@pytest.mark.parametrize("channel", ["text", "voice"])
+async def test_report_without_prn_offers_symptom(
+    backend, monkeypatch, language, text, answer, symptom, channel
+):
+    from contextlib import asynccontextmanager
+    from unittest.mock import AsyncMock
+
+    from app.api.routes.chat import _public_actions
+    from app.safety.vita_delivery import protected_input_reason
+    from app.vita import runtime
+    from app.vita.routing import capture_query
+
+    assert capture_query(text)
+    assert not protected_input_reason(text)
+    requests, server = backend
+
+    async def propose(request):
+        data = json.loads(request.content)
+        if data["tool"] == "record_prn_dose":
+            return httpx.Response(404, json={"detail": "VITA_CAPTURE_PRN_UNAVAILABLE"})
+        return httpx.Response(200, json={"token": TOKEN, "expiresAt": _expires(), "data": data})
+
+    server["propose"] = propose
+    graph, model = capture_graph(AIMessage(content="Unexpected model response"))
+
+    @asynccontextmanager
+    async def unlocked(_):
+        yield
+
+    monkeypatch.setattr("app.vita.locking.thread_guard", unlocked)
+    monkeypatch.setattr(runtime, "get_chat_model", lambda **_: model)
+    monkeypatch.setattr(runtime, "read_catalog", AsyncMock(return_value=[]))
+    monkeypatch.setattr(get_settings(), "vita_capture_enabled", True)
+
+    async def invoke(msg, n):
+        extra = (
+            {"voice_user_text": msg, "user_message_id": f"voice:s1:{n}:user"}
+            if channel == "voice"
+            else {}
+        )
+        cfg = config(channel, execution=f"exec-{n}", language=language, vita_safety=True, **extra)
+        turn = await runtime.resolve_turn(
+            user_id=OWNER, text=msg, session=None, base_graph=graph, config=cfg, channel=channel
+        )
+        return await turn.graph.ainvoke({"input": msg, "agent": turn.agent_id}, config=cfg)
+
+    first = await invoke(text, 1)
+    reply = first["messages"][-1].content
+    assert ("pauta a demanda" if language == "es" else "as-needed") in reply
+    assert ("leve" if language == "es" else "mild") in reply
+    assert not _public_actions(first, language)
+    second = await invoke(answer, 2)
+    [prn, report] = bodies(requests, "propose")
+    assert prn["prnName"] in text
+    assert report["symptom"] == symptom and report["severity"] == "mild"
+    assert _public_actions(second, language)[0]["kind"] == "record_symptom"
+    assert not bodies(requests, "confirm")
+    assert not model.prompts
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "No me tomé un acetaminofén porque me dolía la cabeza",
+        "¿Me tomo un acetaminofén porque me duele la cabeza?",
+        "Me tomé un acetaminofén porque me dolía la cabeza y no puedo respirar",
+        "Me tomé un acetaminofén porque me dolía la cabeza. ¿Cuánto más tomo?",
+        "Tomé agua por dolor de cabeza",
+        "I did not take acetaminophen for a headache",
+    ],
+)
+def test_no_implicit_prn_from_questions_negations_or_emergencies(text):
+    from app.vita.routing import headache_intake
+
+    assert headache_intake(text) is None
+
+
+async def test_natural_report_has_prn_proposal_before_explicit_confirmation(backend):
+    from app.api.routes.chat import _public_actions
+
+    requests, server = backend
+
+    async def propose(request):
+        data = json.loads(request.content)
+        assert data["prnName"] == "acetaminofén"
+        assert not {"dosage", "slotId", "scheduledAt", "doseId"} & data.keys()
+        return httpx.Response(200, json={"token": TOKEN, "expiresAt": _expires(), "data": data})
+
+    async def confirm(request):
+        assert json.loads(request.content)["token"] == TOKEN
+        return httpx.Response(200, json={"receiptId": OWNER, "entityType": "prn_intake"})
+
+    server.update(propose=propose, confirm=confirm)
+    graph, _ = capture_graph(
+        call("confirm_capture", {"confirmed": True}, "c"), AIMessage(content="Registro guardado.")
+    )
+    state = await graph.ainvoke(
+        {"input": "Me tomé un acetaminofén porque me dolía la cabeza"},
+        config=config("text", vita_safety=True),
+    )
+    [action] = _public_actions(state, "es")
+    assert action["kind"] == "record_prn_dose"
+    assert action["campos"]["prnName"] == "acetaminofén"
+    assert not bodies(requests, "confirm")
+    confirmed = await graph.ainvoke(
+        {"input": "sí"}, config=config("text", execution="exec-2", vita_safety=True)
+    )
+    [result] = tool_results(confirmed, "confirm_capture")
+    assert result["saved"] and len(bodies(requests, "confirm")) == 1
+
+
+async def test_prn_server_outage_does_not_claim_absent_regimen(backend):
+    requests, server = backend
+
+    async def unavailable(request):
+        return httpx.Response(503, json={})
+
+    server["propose"] = unavailable
+    graph, _ = capture_graph(AIMessage(content="Unexpected"))
+    state = await graph.ainvoke(
+        {"input": "Me tomé un acetaminofén porque me dolía la cabeza"},
+        config=config("text", vita_safety=True),
+    )
+    assert "No pude consultar" in state["messages"][-1].content
+    assert not bodies(requests, "confirm")

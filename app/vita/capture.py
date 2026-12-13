@@ -28,7 +28,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.tools.policy import Channel, resolve_channel
-from app.vita.routing import normalize
+from app.vita.routing import headache_intake, normalize
 
 MEASUREMENT_TOOL = "record_measurement"
 PRN_TOOL = "record_prn_dose"
@@ -353,3 +353,36 @@ def has_pending_proposals(state: Mapping[str, Any]) -> bool:
     """Propuestas del último turno persistido (para enrutar el «sí» al planificador)."""
     messages = list(state.get("messages", ()))
     return bool(previous_turn_proposals(messages, len(messages)))
+
+
+def headache_followup(messages, text):
+    """Bind severity only to the immediately preceding, unmatched intake report."""
+    if len(messages) < 3 or not isinstance(messages[-2], ToolMessage):
+        return None
+    tool = messages[-2]
+    if tool.name != PRN_TOOL or not isinstance(tool.content, str):
+        return None
+    try:
+        result = json.loads(tool.content)
+    except ValueError:
+        return None
+    if not isinstance(result, dict) or result.get("code") != "vita_capture_prn_unavailable":
+        return None
+    prior = next((m.content for m in reversed(messages) if isinstance(m, HumanMessage)), None)
+    if not isinstance(prior, str) or not headache_intake(prior):
+        return None
+    match = re.fullmatch(
+        r"(?:(?:si|yes)[, ]+)?(?:fue |era |it was )?"
+        r"(leve|moderad[oa]|intens[oa]|mild|moderate|severe)[.!]?",
+        normalize(text.strip()),
+    )
+    if not match:
+        return None
+    word = match[1]
+    severity = (
+        "mild" if word in {"leve", "mild"} else "moderate" if word.startswith("moder") else "severe"
+    )
+    return {
+        "symptom": "headache" if prior.lower().strip().startswith("i ") else "dolor de cabeza",
+        "severity": severity,
+    }

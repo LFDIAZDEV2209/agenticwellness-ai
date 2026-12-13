@@ -291,7 +291,14 @@ async def record_symptom(
         "severe": "intens[oa]|sever[oa]|severe",
     }
     matches = [level for level, words in levels.items() if re.search(rf"\b(?:{words})\b", text)]
-    if matches != [severity] or normalize(symptom.strip()) not in text:
+    from app.vita.capture import headache_followup
+
+    previous = state["messages"][: state.get("turn_start_index", 0)]
+    followup = headache_followup(previous, text)
+    if matches != [severity] or (
+        normalize(symptom.strip()) not in text
+        and followup != {"symptom": symptom, "severity": severity}
+    ):
         return _failure("ask_for_symptom_and_severity")
     return await _propose(
         SYMPTOM_TOOL, SymptomArguments, {"symptom": symptom, "severity": severity}
@@ -306,6 +313,11 @@ async def record_prn_dose(name: str, state: Annotated[dict, InjectedState]) -> T
     from app.vita.routing import normalize
 
     text = normalize(confirmation_text(state, get_config().get("configurable", {})))
+    from app.vita.routing import headache_intake
+
+    report = headache_intake(confirmation_text(state, get_config().get("configurable", {})))
+    if report and normalize(report) == normalize(name.strip()):
+        return await _propose(PRN_TOOL, PrnArguments, {"name": report})
     label = re.escape(normalize(name.strip()))
     if not label or not re.fullmatch(
         rf"(?:(?:registra|anota|record|log) (?:que )?)?"

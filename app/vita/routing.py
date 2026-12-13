@@ -382,12 +382,42 @@ def voice_record_followup(text: str) -> bool:
     )
 
 
+def headache_intake(text: str) -> str | None:
+    """A completed, single intake with an explicit headache reason. Never infer a dose."""
+    match = re.fullmatch(
+        r"(?:(?:ya )?(?:me )?tom[ée] (?:un |una )?([^\W\d_]{3,50})"
+        r" (?:porque (?:me dol[íi]a la cabeza|ten[íi]a dolor de cabeza)|"
+        r"por (?:el )?dolor de cabeza)"
+        r"|i (?:just )?took (?:an? )?([^\W\d_]{3,50})"
+        r" (?:because (?:my head hurt|i had a headache)|for (?:a |my )?headache))[.!]?",
+        unicodedata.normalize("NFC", text.strip()),
+        re.I,
+    )
+    if not match:
+        return None
+    name = match[1] or match[2]
+    if normalize(name) in {
+        "agua",
+        "water",
+        "pastilla",
+        "pill",
+        "medicamento",
+        "medication",
+        "algo",
+        "something",
+    }:
+        return None
+    return name
+
+
 def capture_query(text: str) -> bool:
     """El paciente reporta un dato para registrarlo (medición, toma, comida o ánimo).
 
     Solo enruta al planificador con tools de propuesta; ningún registro ocurre sin la
     confirmación explícita del turno siguiente.
     """
+    if headache_intake(text):
+        return True
     text = _positive_text(text)
     if re.search(r"\b(?:cierra|cerrar|cierre|close)\b.{0,20}\b(?:dia|day)\b", text):
         return True
