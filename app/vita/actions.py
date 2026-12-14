@@ -131,6 +131,7 @@ VITA_DESTINATIONS = {
     "wellness-symptoms": ("sintomas", "symptoms"),
     "wellness-emergency": ("contacto de emergencia", "emergency contact"),
     "wellness-weight": ("peso", "peso e imc", "weight", "weight and bmi"),
+    "wellness-pace": ("acelerar", "pace"),
 }
 
 

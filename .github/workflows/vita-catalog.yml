@@ -1,0 +1,22 @@
+name: Paridad del catálogo Vita v1
+on:
+  pull_request:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  catalog:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Comprobar huella de la versión del contrato compartido
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(sha256sum app/vita/pilot-catalog.json | cut -d' ' -f1)"
+          test "$actual" = "1da60c7f032c5df062c759f4aed31117a3ba9486fcb4a0eb8390f70556b9fd32"

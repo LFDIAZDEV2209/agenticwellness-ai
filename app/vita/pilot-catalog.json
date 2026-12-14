@@ -21,7 +21,8 @@
       "wellness-supplements-new",
       "wellness-symptoms",
       "wellness-emergency",
-      "wellness-weight"
+      "wellness-weight",
+      "wellness-pace"
     ],
     "capture": [
       "record_measurement",
