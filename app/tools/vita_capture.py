@@ -57,7 +57,7 @@ from app.vita.capture import (
     previous_turn_proposals,
     turn_base,
 )
-from app.vita.client import post_capture
+from app.vita.client import post_capture, reminder_target
 
 # Margen bajo el deadline del nodo de tools (3 s por defecto): la tool responde con su
 # propio resultado y conserva la propuesta pendiente en lugar de ser cancelada.
@@ -332,18 +332,61 @@ async def record_prn_dose(name: str, state: Annotated[dict, InjectedState]) -> T
 
 @tool(SNOOZE_TOOL, response_format="content_and_artifact")
 async def snooze_dose(
-    dose_id: UUID,
-    scheduled_at: datetime,
-    snooze_minutes: Literal[15, 30],
+    snooze_minutes: Literal[15, 30, 60],
     state: Annotated[dict, InjectedState],
+    dose_id: UUID | None = None,
+    scheduled_at: datetime | None = None,
 ) -> ToolResult:
-    """Propón posponer el aviso 15 o 30 minutos. Lee primero get_my_medications y usa
-    doseId y scheduledAt de la misma toma pendiente en treatments[].doses[], nunca el id del
-    tratamiento. Si hay varias posibles, pregunta la hora. No cambies la dosis."""
-    text = confirmation_text(state, get_config().get("configurable", {}))
+    """Propón posponer un aviso 15, 30 o 60 minutos sin cambiar dosis. Para una toma
+    específica usa doseId y scheduledAt de la misma toma de get_my_medications.
+    """
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    from app.vita.routing import reminder_minutes
+
+    config = get_config().get("configurable", {})
+    text = confirmation_text(state, config)
+    minutes = reminder_minutes(text)
+    if minutes:
+        user = owner_id(config)
+        if not user or minutes != snooze_minutes:
+            return _failure("ask_for_snooze_minutes")
+        target = await reminder_target(user)
+        if not target:
+            return _failure("reminder_unavailable")
+        try:
+            zone = ZoneInfo(target.time_zone)
+        except (ValueError, ZoneInfoNotFoundError):
+            return _failure("reminder_unavailable")
+        if target.state != "pending":
+            when = target.snoozed_until if target.state == "snoozed" else target.next_at
+            return _result(
+                {
+                    "status": target.state,
+                    "saved": False,
+                    "local": when.astimezone(zone).isoformat()
+                    if when and when > target.as_of
+                    else None,
+                    "today": target.as_of.astimezone(zone).date().isoformat(),
+                }
+            )
+        if not target.dose_id or not target.scheduled_at or target.scheduled_at > target.as_of:
+            return _failure("reminder_unavailable")
+        content, artifact = await _propose(
+            SNOOZE_TOOL,
+            SnoozeArguments,
+            {
+                "dose_id": target.dose_id,
+                "scheduled_at": target.scheduled_at,
+                "snooze_minutes": minutes,
+            },
+        )
+        result = json.loads(content)
+        result["local"] = target.scheduled_at.astimezone(zone).isoformat()
+        return _result(result, artifact)
     if not re.search(
         r"\b(?:posp[oó]n(?:er)?|aplaza(?:r)?|snooze|postpone)\b", text, re.I
-    ) or re.findall(r"\b(15|30)\s*(?:min(?:utos|utes)?|m)?\b", text) != [str(snooze_minutes)]:
+    ) or re.findall(r"\b(15|30|60)\s*(?:min(?:utos|utes)?|m)?\b", text) != [str(snooze_minutes)]:
         return _failure("ask_for_snooze_minutes")
     return await _propose(
         SNOOZE_TOOL,

@@ -187,6 +187,16 @@ class VitalsRecord(RecordDto):
     history: list[VitalPoint] = Field(max_length=200)
 
 
+class ReminderTarget(RecordDto):
+    state: Literal["pending", "none", "ambiguous", "snoozed", "unavailable"]
+    as_of: AwareDatetime
+    time_zone: str
+    dose_id: UUID | None = None
+    scheduled_at: AwareDatetime | None = None
+    next_at: AwareDatetime | None = None
+    snoozed_until: AwareDatetime | None = None
+
+
 class MedicationDose(RecordDto):
     dose_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     scheduled_at: AwareDatetime

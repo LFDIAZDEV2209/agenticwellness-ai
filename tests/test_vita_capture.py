@@ -54,9 +54,12 @@ def backend(monkeypatch):
     monkeypatch.setattr(settings, "internal_api_key", KEY)
     original = httpx.AsyncClient
     requests: list[httpx.Request] = []
-    state = {"unusual": False, "confirm": None, "propose": None}
+    state = {"unusual": False, "confirm": None, "propose": None, "reminder": None}
 
     async def route(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/medications/reminder"):
+            assert request.method == "GET" and request.url.params["userId"] == OWNER
+            return httpx.Response(200, json=state["reminder"])
         requests.append(request)
         body = json.loads(request.content)
         if request.url.path.endswith("/capture/propose"):
@@ -1146,3 +1149,110 @@ async def test_prn_server_outage_does_not_claim_absent_regimen(backend):
     )
     assert "No pude consultar" in state["messages"][-1].content
     assert not bodies(requests, "confirm")
+
+
+@pytest.mark.parametrize("channel", ["text", "voice"])
+@pytest.mark.parametrize(
+    ("text", "language", "duration", "words"),
+    [
+        ("Recuérdame mi medicamento en una hora", "es", 60, "una hora"),
+        ("Avísame de tomar mi medicación en 30 minutos", "es", 30, "media hora"),
+        ("Remind me to take my medication in an hour", "en", 60, "one hour"),
+        ("Recuérdame mi pastilla en 15 minutos", "es", 15, "un cuarto de hora"),
+    ],
+)
+async def test_nearest_reminder_requires_confirmation(
+    backend, monkeypatch, channel, text, language, duration, words
+):
+    from contextlib import asynccontextmanager
+    from unittest.mock import AsyncMock
+
+    from app.api.routes.chat import _public_actions
+    from app.vita import runtime
+    from app.vita.routing import capture_query
+
+    assert capture_query(text)
+    requests, server = backend
+    server["reminder"] = {
+        "state": "pending",
+        "timeZone": "America/Bogota",
+        "doseId": OWNER,
+        "asOf": "2026-12-14T00:06:00Z",
+        "scheduledAt": "2026-12-13T23:00:00Z",
+    }
+
+    async def propose(request):
+        data = json.loads(request.content)
+        return httpx.Response(200, json={"token": TOKEN, "expiresAt": _expires(), "data": data})
+
+    server["propose"] = propose
+    graph, model = capture_graph(AIMessage(content="No alarms"))
+
+    @asynccontextmanager
+    async def unlocked(_):
+        yield
+
+    monkeypatch.setattr("app.vita.locking.thread_guard", unlocked)
+    monkeypatch.setattr(runtime, "read_catalog", AsyncMock(return_value=[]))
+    monkeypatch.setattr(runtime, "get_chat_model", lambda **kw: model)
+    monkeypatch.setattr(get_settings(), "vita_capture_enabled", True)
+    extra = (
+        {"voice_user_text": text, "user_message_id": "voice:s1:3:user"}
+        if channel == "voice"
+        else {}
+    )
+    cfg = config(channel, language=language, vita_safety=True, **extra)
+    turn = await runtime.resolve_turn(
+        user_id=OWNER, text=text, session=None, base_graph=graph, config=cfg, channel=channel
+    )
+    state = await turn.graph.ainvoke({"input": text, "agent": turn.agent_id}, config=cfg)
+    reply = state["messages"][-1].content
+    assert words in reply and "18:00" in reply
+    [action] = _public_actions(state, language)
+    assert action["kind"] == "snooze_dose" and action["campos"]["snoozeMinutes"] == duration
+    [proposal] = bodies(requests, "propose")
+    assert proposal["doseId"] == OWNER and proposal["scheduledAt"] == "2026-12-13T23:00:00Z"
+    assert not bodies(requests, "confirm") and not model.prompts
+
+
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [
+        ({"state": "none", "nextAt": "2026-12-14T01:00:00Z"}, "hoy a las 20:00"),
+        ({"state": "none", "nextAt": "2026-12-14T13:00:00Z"}, "mañana a las 08:00"),
+        ({"state": "none"}, "No veo otra toma"),
+        ({"state": "snoozed", "snoozedUntil": "2026-12-14T00:15:00Z"}, "19:15"),
+        ({"state": "ambiguous"}, "varias tomas"),
+        ({"state": "unavailable"}, "No pude comprobar"),
+        (
+            {"state": "pending", "doseId": OWNER, "scheduledAt": "2026-12-14T01:00:00Z"},
+            "No pude comprobar",
+        ),
+    ],
+)
+async def test_no_reminder_does_not_invent_due_dose(backend, target, expected):
+    requests, server = backend
+    server["reminder"] = {"timeZone": "America/Bogota", "asOf": "2026-12-14T00:06:00Z", **target}
+    graph, model = capture_graph(AIMessage(content="No alarms"))
+    state = await graph.ainvoke(
+        {"input": "Recuérdame mi medicamento en una hora"}, config=config("text", vita_safety=True)
+    )
+    assert expected in state["messages"][-1].content
+    assert not requests and not has_pending_proposals(state) and not model.prompts
+
+
+@pytest.mark.parametrize(
+    "request_text",
+    [
+        "No me recuerdes mi medicamento en una hora",
+        "Recuérdame mi medicamento en dos horas",
+        "Recuérdame mi medicamento en una hora y duplica la dosis",
+        "Recuérdame mi medicamento en una hora, no puedo respirar",
+        "Recuérdame llamar en una hora",
+        "Don't remind me about my meds in an hour",
+    ],
+)
+def test_nearest_reminder_is_only_for_explicit_allowed_delays(request_text):
+    from app.vita.routing import reminder_minutes
+
+    assert reminder_minutes(request_text) is None

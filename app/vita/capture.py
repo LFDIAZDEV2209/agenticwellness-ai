@@ -128,7 +128,7 @@ class SymptomArguments(CaptureArguments):
 class SnoozeArguments(CaptureArguments):
     dose_id: UUID
     scheduled_at: AwareDatetime
-    snooze_minutes: Literal[15, 30]
+    snooze_minutes: Literal[15, 30, 60]
 
 
 class DayArguments(CaptureArguments):

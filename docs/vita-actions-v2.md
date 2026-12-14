@@ -96,3 +96,13 @@ Una declaración en pasado como «Me tomé un acetaminofén porque me dolía la 
 - Un error del servicio indica que no se pudo consultar la pauta. El límite diario o de intervalo conserva el mensaje de conflicto y la derivación al médico.
 
 En dev con ai-service 33c7a17 y backend 9b5d8e05 se reprodujo la respuesta genérica en 5,5 s con cero pautas. En local la entrada pasó la política y el enrutador anterior no activó captura. La herramienta exigía la expresión «a demanda» o PRN. En pruebas de redacción, la combinación de «medicamento» y «la toma» activaba el filtro de instrucciones y «prescription» el de tema clínico. La salida concreta del proveedor de dev no se inspeccionó. Las pruebas del nuevo recorrido usan el enrutador, el grafo y un transporte HTTP simulado en texto y voz, en ambos idiomas.
+
+### MED-1 · Recordatorio relativo de medicación
+
+«Recuérdame mi medicamento en una hora» consulta `GET /api/v1/internal/vita/medications/reminder` con la identidad autorizada del turno. Requiere consentimiento, acceso a Medicamentos y habilitación para posponer. Usar el reloj y zona del servidor. Se elige la toma pendiente más reciente de los últimos 100 minutos, incluso si cambió la fecha local. Una toma futura nunca se adelanta.
+
+- `pending` permite proponer `snooze_dose` con el identificador y hora exactos de esa toma. La tarjeta incluye scheduledAt y snoozeMinutes (15, 30 o 60). La confirmación conserva el horario original y el estado pendiente. El plazo empieza al confirmar.
+- `none` muestra nextAt en hora local si existe en la proyección de nueve días UTC desde el inicio de la ventana. No crea una alarma independiente.
+- `ambiguous` requiere aclaración entre tomas simultáneas. `snoozed` informa del aviso vigente. `unavailable` evita prometer el aviso si no puede programarse.
+
+La reserva del aviso se serializa por paciente. Si ya salió el seguimiento automático, una solicitud explícita puede reservar un aviso adicional sin reescribir la entrega anterior. El programador vuelve a verificar la toma antes de enviarla. Desplegar primero el backend.

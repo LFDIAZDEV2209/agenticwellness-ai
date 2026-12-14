@@ -82,6 +82,7 @@ from app.vita.routing import (
     headache_intake,
     headache_report,
     plan_reason_topic,
+    reminder_minutes,
     service_query,
 )
 from app.voice.answers import direct_answer, next_step_reply
@@ -651,14 +652,19 @@ def make_agent_node(
         )
         report = configurable.get("voice_user_text") or utterance
         if protected and not attachments and turn and isinstance(turn[-1], HumanMessage):
-            from app.vita.capture import PRN_TOOL, SYMPTOM_TOOL, headache_followup
+            from app.vita.capture import PRN_TOOL, SNOOZE_TOOL, SYMPTOM_TOOL, headache_followup
 
             name = headache_intake(report)
             prior = state["messages"][: state.get("turn_start_index", 0)]
             followup = headache_followup(prior, report)
-            tool = PRN_TOOL if name else SYMPTOM_TOOL
-            if (name or followup) and any(t.name == tool for t in active_tools):
-                args = {"name": name} if name else followup
+            minutes = reminder_minutes(report)
+            if minutes:
+                tool, args = SNOOZE_TOOL, {"snooze_minutes": minutes}
+            elif name:
+                tool, args = PRN_TOOL, {"name": name}
+            else:
+                tool, args = SYMPTOM_TOOL, followup
+            if args and any(t.name == tool for t in active_tools):
                 return {
                     "messages": [
                         AIMessage(
@@ -680,6 +686,7 @@ def make_agent_node(
                 "record_meal",
                 "close_day",
                 "record_prn_dose",
+                "snooze_dose",
                 "record_symptom",
                 "confirm_capture",
             }

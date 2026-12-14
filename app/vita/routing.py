@@ -410,13 +410,34 @@ def headache_intake(text: str) -> str | None:
     return name
 
 
+def reminder_minutes(text: str) -> int | None:
+    """A relative request for the nearest reminder, never a medication or dose change."""
+    match = re.fullmatch(
+        r"(?:por favor[, ]+|please )?(?:"
+        r"(?:recuerdame|avisame) (?:que tome |tomar |tomarme |de tomar )?"
+        r"(?:mi |el |la )?(?:medicamento|medicina|medicacion|pastilla|toma|dosis) "
+        r"(?:en |dentro de )|"
+        r"remind me (?:to take |about )?(?:my |the )?(?:medication|medicine|pill|dose|meds) in )"
+        r"(una hora|1 hora|an hour|one hour|1 hour|media hora|half an hour|"
+        r"(?:15|30|60)\s*(?:minutos|minutes|min))"
+        r"(?:,? por favor|,? please)?[.!]?",
+        normalize(text.strip()),
+    )
+    if not match:
+        return None
+    delay = match[1]
+    if delay.startswith("15"):
+        return 15
+    return 30 if delay.startswith(("30", "media", "half")) else 60
+
+
 def capture_query(text: str) -> bool:
     """El paciente reporta un dato para registrarlo (medición, toma, comida o ánimo).
 
     Solo enruta al planificador con tools de propuesta; ningún registro ocurre sin la
     confirmación explícita del turno siguiente.
     """
-    if headache_intake(text):
+    if headache_intake(text) or reminder_minutes(text):
         return True
     text = _positive_text(text)
     if re.search(r"\b(?:cierra|cerrar|cierre|close)\b.{0,20}\b(?:dia|day)\b", text):

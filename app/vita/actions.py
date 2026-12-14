@@ -1,6 +1,7 @@
 """Acciones móviles. Nunca exponer identidad de paciente o argumentos arbitrarios."""
 
 import json
+from datetime import date, datetime
 from decimal import Decimal
 
 from langchain_core.messages import ToolMessage
@@ -253,10 +254,75 @@ def prn_conflict(message, language, report):
     )
 
 
+def reminder_reply(message, language):
+    """Only describe a schedule supplied by BACK. A proposal is not a saved reminder."""
+    en = language == "en"
+    unavailable = (
+        "I couldn't check the reminder. Please review your alerts in Medications."
+        if en
+        else "No pude comprobar el aviso. Puedes revisar tus alertas en Medicamentos."
+    )
+    try:
+        result = json.loads(message.content)
+        status = result["status"]
+        local = datetime.fromisoformat(result["local"]) if result.get("local") else None
+        clock = local.strftime("%H:%M") if local else ""
+        if status == "proposed":
+            minutes = result["data"]["snoozeMinutes"]
+            duration = {
+                15: ("un cuarto de hora", "a quarter of an hour"),
+                30: ("media hora", "half an hour"),
+                60: ("una hora", "one hour"),
+            }[minutes][int(en)]
+            if en:
+                which = f" for the {clock} dose" if clock else ""
+                return f"Should I snooze the reminder{which} for {duration}?"
+            which = f" de la toma de las {clock}" if clock else ""
+            return f"¿Confirmas que posponga {duration} el aviso{which}?"
+        if status == "ambiguous":
+            return (
+                "Several doses are due at the same time. Which reminder do you mean?"
+                if en
+                else "Hay varias tomas pendientes a la misma hora. ¿Cuál quieres posponer?"
+            )
+        if status == "snoozed" and clock:
+            return (
+                f"That reminder is already set for {clock}."
+                if en
+                else f"Ya tienes ese aviso programado para las {clock}."
+            )
+        if status == "none":
+            lead = (
+                "There's no pending reminder to snooze."
+                if en
+                else "No hay avisos pendientes que pueda posponer."
+            )
+            if not local:
+                return lead + (
+                    " I couldn't find another scheduled dose."
+                    if en
+                    else " No veo otra toma programada en los próximos días."
+                )
+            days = (local.date() - date.fromisoformat(result["today"])).days
+            when = {0: ("hoy", "today"), 1: ("mañana", "tomorrow")}.get(
+                days, (local.strftime("el %d/%m"), local.strftime("on %m/%d"))
+            )[int(en)]
+            return lead + (
+                f" Your next dose is scheduled for {when} at {clock}."
+                if en
+                else f" La próxima toma está programada para {when} a las {clock}."
+            )
+    except (KeyError, ValueError, TypeError, AttributeError):
+        pass
+    return unavailable
+
+
 def capture_confirmation(turn, language, report=""):
     """Summarize one pending proposal, never a saved record or a plan target."""
     if not turn:
         return None
+    if turn[-1].name == "snooze_dose":
+        return reminder_reply(turn[-1], language)
     if conflict := prn_conflict(turn[-1], language, report):
         return conflict
     actions = proposal_actions(turn, language)

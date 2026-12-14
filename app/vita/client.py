@@ -26,6 +26,7 @@ from app.vita.contracts import (
     ProfileRecord,
     RecordReadResult,
     RecordResource,
+    ReminderTarget,
     Scope,
     VitalsArguments,
     VitalsRecord,
@@ -97,6 +98,16 @@ async def _get(path: str, user_id: str, **params: str | int) -> tuple[int, Any]:
             if len(body) > max_bytes:
                 raise VitaAccessError("vita_response_limit")
         return response.status_code, json.loads(body) if body else None
+
+
+async def reminder_target(user_id: str) -> ReminderTarget | None:
+    try:
+        status, body = await _get("medications/reminder", user_id)
+        if status == 200:
+            return ReminderTarget.model_validate(body)
+    except (httpx.HTTPError, ValueError, TimeoutError, VitaAccessError):
+        pass
+    return None
 
 
 async def read_context(scope: Scope, user_id: str) -> ContextEnvelope:
