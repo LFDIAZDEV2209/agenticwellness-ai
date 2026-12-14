@@ -176,7 +176,7 @@ async def _propose(
                     "token": token,
                     **(
                         {"pilot_session": configurable["voice_session_id"]}
-                        if configurable.get("pilot_screen") and name == "record_meal"
+                        if configurable.get("pilot_screen")
                         else {}
                     ),
                     **meal_fields,

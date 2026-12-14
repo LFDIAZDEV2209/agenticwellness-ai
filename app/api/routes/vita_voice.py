@@ -475,7 +475,7 @@ async def completion(
                 completed = True
                 if pilot and not safety_reason(message):
                     steps = pilot_steps(
-                        config["configurable"]["voice_user_text"],
+                        state.get("messages", [])[state.get("turn_start_index", 0):],
                         _public_actions(state, request.language),
                         "voice",
                     )

@@ -1,60 +1,89 @@
 import pytest
+from langchain_core.messages import ToolMessage
+from pydantic import ValidationError
 
 from app.vita import pilot
+from app.vita.actions import VITA_DESTINATIONS
+from app.vita.capture import CAPTURE_PROPOSE_TOOLS
 
-CAPTURE = {"type": "capture_proposal", "kind": "record_meal", "campos": {"mealCode": "des"}}
-MOVE = {"type": "navigate", "destination": "wellness-exercise"}
+
+def emit(steps):
+    return pilot.plan_ui_actions.invoke(
+        {
+            "type": "tool_call",
+            "name": "plan_ui_actions",
+            "args": {"steps": steps},
+            "id": "p",
+        }
+    )
+
+
+MOVE = {"type": "navigate", "target": "wellness-exercise"}
+DEST = {"type": "navigate", "destination": "wellness-exercise"}
 
 
 @pytest.mark.parametrize("channel", ["text", "voice"])
-@pytest.mark.parametrize("destination,names", pilot._DESTINATIONS.items())
-def test_explicit_destination(channel, destination, names):
-    assert pilot.pilot_steps("abre " + names[0], [], channel) == [
+@pytest.mark.parametrize("destination", VITA_DESTINATIONS)
+def test_explicit_destination(channel, destination):
+    plan = emit([{"type": "navigate", "target": destination}])
+    assert pilot.pilot_steps([plan], [], channel) == [
         {"type": "navigate", "destination": destination}
     ]
 
 
 @pytest.mark.parametrize("channel", ["text", "voice"])
-@pytest.mark.parametrize(
-    "text",
-    [
-        "registra el desayuno y llévame a ejercicio",
-        "log breakfast and open exercise",
-        "Anota mi desayuno, dos huevos y luego abre ejercicio.",
-    ],
-)
-def test_confirm_before_open(text, channel):
-    assert pilot.pilot_steps(text, [MOVE, CAPTURE], channel) == [CAPTURE, MOVE]
+@pytest.mark.parametrize("kind", CAPTURE_PROPOSE_TOOLS)
+def test_confirm_before_open(channel, kind):
+    capture = {"type": "capture_proposal", "kind": kind}
+    plan = emit([{"type": "capture", "target": kind}, MOVE])
+    assert pilot.pilot_steps([plan], [capture], channel) == [capture, DEST]
+    assert not pilot.pilot_steps([plan], [], channel)
+    assert not pilot.pilot_steps([plan], [capture, capture], channel)
 
 
-@pytest.mark.parametrize("channel", ["text", "voice"])
 @pytest.mark.parametrize(
-    "text",
+    "steps",
     [
-        "abre inicio y abre inicio y abre inicio y abre inicio y abre inicio y abre inicio",
-        "abre inicio y abre https://example.org",
-        "no abras inicio",
-        "me dijo abre inicio",
-        "abre agenda",
-        "abre inicio y borra los datos",
-        "abre inicio y abre algo",
-        "registra el desayuno y llévame a ejercicio",
-        "toma otra dosis",
-        "abre __proto__",
-        "abre perfil o inicio",
-        "registra el desayuno y abre ejercicio y abre reloj",
+        [],
+        [MOVE] * 6,
+        [{"type": "tap", "target": "save"}],
+        [{"type": "navigate", "target": "https://example.org"}],
+        [{"type": "tap", "target": "home"}],
+        [{"type": "capture", "target": "record_water"}] * 2,
+        [{**MOVE, "user_id": "other"}],
+        [{"type": "confirm_capture", "target": "home"}],
     ],
 )
-def test_never_execute_partial_or_implied(text, channel):
-    assert not pilot.pilot_steps(text, [], channel)
+def test_reject_entire_plan(steps):
+    with pytest.raises(ValidationError):
+        pilot.PilotPlan(steps=steps)
+    message = ToolMessage(content="", name="plan_ui_actions", tool_call_id="p", artifact=steps)
+    assert not pilot.pilot_steps([message], [], "voice")
 
 
 def test_denied_and_sos():
-    assert not pilot.pilot_steps("open home", [], "whatsapp")
-    assert not pilot.pilot_steps("open home", [{"type": "open_sos"}], "voice")
-    assert not pilot.pilot_steps("log breakfast", [CAPTURE, CAPTURE], "voice")
-    assert not pilot.pilot_steps("log breakfast but not today", [CAPTURE], "voice")
-    assert len(pilot.pilot_steps(" and ".join(["open home"] * 5), [], "text")) == 5
+    plan = emit([MOVE] * 5)
+    assert not pilot.pilot_steps([plan], [], "whatsapp")
+    assert not pilot.pilot_steps([plan], [{"type": "open_sos"}], "voice")
+    assert not pilot.pilot_steps([plan, plan], [], "voice")
+    assert pilot.pilot_steps([plan], [], "text") == [DEST] * 5
+    assert not pilot.enabled({"pilot_required": True}, "voice")
+    assert not pilot.enabled({"pilot_required": True, "vita_safety": True}, "whatsapp")
+    assert not pilot.pilot_steps([], [DEST], "voice")
+
+
+def test_parity_with_available_tools_and_destinations():
+    assert set(pilot.TARGETS["navigate"]) == set(VITA_DESTINATIONS)
+    assert set(pilot.TARGETS["capture"]) == set(CAPTURE_PROPOSE_TOOLS)
+
+
+@pytest.mark.parametrize(
+    "kind,targets", [(k, v) for k, v in pilot.TARGETS.items() if k not in {"navigate", "capture"}]
+)
+def test_only_registered_controls(kind, targets):
+    for target in targets:
+        step = {"type": kind, "target": target}
+        assert pilot.pilot_steps([emit([step])], [], "voice") == [step]
 
 
 @pytest.mark.asyncio

@@ -1,0 +1,62 @@
+{
+  "schema": "https://agenticwellness.ai/schemas/vita/pilot-v1.json",
+  "maxSteps": 5,
+  "catalog": {
+    "navigate": [
+      "home",
+      "wellness-plan",
+      "protocol",
+      "wellness-diet",
+      "wellness-vitals",
+      "wellness-checkin",
+      "wellness-notifications",
+      "wellness-goal",
+      "wellness-exercise",
+      "wellness-privacy",
+      "wellness-year",
+      "prof",
+      "com",
+      "medications",
+      "wellness-supplements",
+      "wellness-supplements-new",
+      "wellness-symptoms",
+      "wellness-emergency",
+      "wellness-weight"
+    ],
+    "capture": [
+      "record_measurement",
+      "record_medication_dose",
+      "record_prn_dose",
+      "record_meal",
+      "record_checkin",
+      "record_water",
+      "close_day",
+      "complete_exercise",
+      "complete_protocol_step",
+      "record_symptom",
+      "snooze_dose"
+    ],
+    "scroll_to": [
+      "screen.heading",
+      "nutrition.summary"
+    ],
+    "highlight": [
+      "screen.heading",
+      "nutrition.summary"
+    ],
+    "open": [
+      "nutrition.entry"
+    ],
+    "tap": [
+      "nutrition.entry"
+    ],
+    "select_tab": [
+      "nutrition.today",
+      "nutrition.plan",
+      "nutrition.history"
+    ],
+    "select_day": [
+      "nutrition.today"
+    ]
+  }
+}

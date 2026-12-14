@@ -223,7 +223,8 @@ def _chat_actions(state: dict | None, request: ChatRequest) -> list[dict]:
         from app.vita.pilot import pilot_steps
 
         # El chat conserva las tarjetas v2 y el orden de las intenciones.
-        steps = pilot_steps(request.message, actions, "text")
+        turn = state.get("messages", [])[state.get("turn_start_index", 0):]
+        steps = pilot_steps(turn, actions, "text")
         if steps:
             return steps
     return actions

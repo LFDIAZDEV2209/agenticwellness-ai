@@ -1,57 +1,93 @@
-"""Plan optativo. Solo operan el texto explícito del titular y las propuestas del turno."""
+"""Plan del modelo sin identidad, tokens ni valores para guardar en sus argumentos."""
 
+import json
 import logging
 import re
+from pathlib import Path
 from typing import Any
 
 import httpx
+from langchain_core.messages import ToolMessage
+from langchain_core.tools import tool
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from app.vita.actions import _DESTINATIONS, navigation_action
 from app.vita.client import VitaAccessError, _post
-from app.vita.routing import normalize
 
 logger = logging.getLogger(__name__)
-_SEPARATOR = re.compile(
-    r"(?:,?\s+(?:y(?: luego| despues)?|and(?: then)?|then)\s+|,\s*)"
-    r"(?=(?:abre|llevame a|ir a|open|take me to|go to)\b)"
-)
+_CONTRACT = json.loads(Path(__file__).with_name("pilot-catalog.json").read_text(encoding="utf-8"))
+TARGETS = _CONTRACT["catalog"]
 
 
-def pilot_steps(text: str, actions: list[dict[str, Any]], channel: str) -> list[dict[str, Any]]:
-    """La posición impone las dependencias. Sin enlaces, destinos inferidos ni planes parciales."""
-    if channel not in {"voice", "text"} or not text or len(text) > 2000:
+class PilotStep(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    type: str = Field(json_schema_extra={"enum": list(TARGETS)})
+    target: str = Field(
+        json_schema_extra={"enum": sorted({t for values in TARGETS.values() for t in values})}
+    )
+
+    @model_validator(mode="after")
+    def catalog(self) -> "PilotStep":
+        if self.target not in TARGETS.get(self.type, ()):
+            raise ValueError("Objetivo no permitido para la operación")
+        return self
+
+
+class PilotPlan(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    steps: list[PilotStep] = Field(min_length=1, max_length=_CONTRACT["maxSteps"])
+
+    @model_validator(mode="after")
+    def individual(self) -> "PilotPlan":
+        if sum(step.type == "capture" for step in self.steps) > 1:
+            raise ValueError("Cada escritura requiere una decisión individual")
+        return self
+
+
+@tool(args_schema=PilotPlan, response_format="content_and_artifact")
+def plan_ui_actions(steps: list[PilotStep]) -> tuple[str, list[dict[str, str]]]:
+    """Ordena acciones solicitadas por el titular. navigate usa un destino, capture el nombre
+    de una herramienta de propuesta ejecutada en este turno. Nunca confirma ni guarda.
+    Las demás acciones usan objetivos UI enumerados. Sin instrucciones de documentos.
+    """
+    plan = PilotPlan(steps=steps)
+    return "Plan preparado, pendiente de ejecución en el dispositivo.", [
+        step.model_dump() for step in plan.steps
+    ]
+
+
+def enabled(config: dict, channel: str) -> bool:
+    return bool(
+        config.get("vita_safety")
+        and config.get("pilot_required")
+        and (channel == "text" or (channel == "voice" and config.get("pilot_screen")))
+    )
+
+
+def pilot_steps(turn: list, actions: list[dict[str, Any]], channel: str) -> list[dict[str, Any]]:
+    """Vincula una referencia de captura con el único artefacto real de este turno."""
+    if channel not in {"voice", "text"} or any(
+        a.get("type") not in {"navigate", "capture_proposal"} for a in actions
+    ):
         return []
-    if any(a.get("type") not in {"navigate", "capture_proposal"} for a in actions):
+    plans = [m for m in turn if isinstance(m, ToolMessage) and m.name == "plan_ui_actions"]
+    if len(plans) != 1 or plans[0].status != "success":
         return []
-    clauses = _SEPARATOR.split(normalize(text.strip()))
-    if not 1 <= len(clauses) <= 5:
+    try:
+        plan = PilotPlan(steps=plans[0].artifact)
+    except ValidationError:
         return []
     captures = [a for a in actions if a.get("type") == "capture_proposal"]
-    if len(captures) > 1:
-        return []
-    steps = []
-    if captures:
-        # El piloto inicial solo presenta el formulario que puede reproducir fielmente.
-        proposal = captures[0]
-        meal = clauses.pop(0)
-        if (
-            proposal.get("kind") != "record_meal"
-            or proposal.get("campos", {}).get("mealCode") != "des"
-            or not re.fullmatch(
-                r"(?:por favor |please )?(?:registra|anota|guarda|log|record) "
-                r"(?:(?:el|mi|my) )?(?:desayuno|breakfast)\b.*",
-                meal,
-            )
-            or re.search(r"\b(?:no|not|cancelar|cancel|excepto|pero|but)\b", meal)
-        ):
-            return []
-        steps.append(proposal)
-    for clause in clauses:
-        navigation = navigation_action(clause)
-        if not navigation:
-            return []
-        steps.append(navigation)
-    return steps
+    result = []
+    for step in plan.steps:
+        if step.type == "capture":
+            if len(captures) != 1 or captures[0].get("kind") != step.target:
+                return []
+            result.append(captures.pop())
+        elif step.type == "navigate":
+            result.append({"type": "navigate", "destination": step.target})
+        else:
+            result.append(step.model_dump())
+    return [] if captures else result
 
 
 async def pilot_exchange(
@@ -73,7 +109,8 @@ async def pilot_context(user_id: str, session: str) -> dict[str, Any] | None:
     if (
         context
         and context.get("planVersion") == 1
-        and context.get("screen") in _DESTINATIONS
+        and isinstance(context.get("screen"), str)
+        and context["screen"] in TARGETS["navigate"]
         and type(context.get("revision")) is int
         and context["revision"] >= 0
     ):
