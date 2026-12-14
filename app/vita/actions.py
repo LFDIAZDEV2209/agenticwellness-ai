@@ -111,7 +111,7 @@ def proposal_actions(messages, language):
 
 
 # Los recursos con identidad (podcast y evaluaciones) siguen requiriendo lectura v1.
-_DESTINATIONS = {
+VITA_DESTINATIONS = {
     "home": ("inicio", "home"),
     "wellness-plan": ("plan", "plan de bienestar", "wellness plan"),
     "protocol": ("protocolo", "programa", "protocol", "program"),
@@ -131,6 +131,7 @@ _DESTINATIONS = {
     "wellness-symptoms": ("sintomas", "symptoms"),
     "wellness-emergency": ("contacto de emergencia", "emergency contact"),
     "wellness-weight": ("peso", "peso e imc", "weight", "weight and bmi"),
+    "wellness-pace": ("acelerar", "pace"),
 }
 
 
@@ -145,7 +146,7 @@ def navigation_action(text):
         normalize(text.strip()),
     )
     if match:
-        for destination, names in _DESTINATIONS.items():
+        for destination, names in VITA_DESTINATIONS.items():
             if match[1] in names:
                 return {"type": "navigate", "destination": destination}
     return None

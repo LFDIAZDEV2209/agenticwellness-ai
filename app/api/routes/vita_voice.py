@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.api.deps import get_db_session, get_graph
 from app.api.message_text import extract_message_text
 from app.api.provider_privacy import require_private_voice
-from app.api.routes.chat import _build_config, _check_rate_limit, _last_ai_message
+from app.api.routes.chat import _build_config, _check_rate_limit, _last_ai_message, _public_actions
 from app.api.schemas import ChatRequest
 from app.api.streaming import ClosingStreamingResponse as StreamingResponse
 from app.core.config import get_settings
@@ -30,6 +30,7 @@ from app.observability.turn_trace import (
 from app.safety.vita_delivery import classify_output, fallback_text, fingerprint, safety_reason
 from app.vita.client import VitaAccessError, read_catalog
 from app.vita.locking import ThreadBusyError
+from app.vita.pilot import pilot_context, pilot_exchange, pilot_steps
 from app.vita.runtime import resolve_turn
 from app.voice.context import verify_context
 from app.voice.delivery import VoiceSentenceEmitter, voice_turn_has_results
@@ -408,6 +409,13 @@ async def completion(
         prefix = VoicePrefix(request.language)
         next_access_check = time.monotonic() + 1
         failure: str | None = None
+        pilot = None
+        if getattr(settings, "vita_pilot_enabled", False):
+            pilot = await pilot_context(record.user_id, record.id)
+            config["configurable"]["pilot_required"] = True
+            if pilot:
+                config["configurable"]["pilot_screen"] = pilot["screen"]
+                config["configurable"]["pilot_ready"] = pilot.get("ready")
         graph = AdmittedVoiceGraph(
             turn.graph, voice_store, admission, wait_timeout=settings.vita_turn_timeout
         )
@@ -465,6 +473,17 @@ async def completion(
                 if not await voice_store.finish_admission(admission, "completed"):
                     raise VoiceContextError("voice_turn_obsolete", 409)
                 completed = True
+                if pilot and not safety_reason(message):
+                    steps = pilot_steps(
+                        state.get("messages", [])[state.get("turn_start_index", 0):],
+                        _public_actions(state, request.language),
+                        "voice",
+                    )
+                    if steps:
+                        await pilot_exchange("publish", record.user_id, {
+                            "sessionId": record.id, "revision": pilot["revision"],
+                            "planVersion": 1, "steps": steps,
+                        })
                 yield _chunk(admission.response_message_id, done=True)
                 yield "data: [DONE]\n\n"
         except (VoiceContextError, VitaAccessError, ThreadBusyError) as exc:

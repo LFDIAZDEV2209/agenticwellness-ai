@@ -118,6 +118,8 @@ def spec_for(name: str) -> ToolSpec:
     Las tools inyectadas explícitamente heredan los canales del grafo o perfil.
     El test de catálogo exige entrada explícita para toda tool registrada.
     """
+    if name == "plan_ui_actions":
+        return ToolSpec(name, APP_CHANNELS, max_calls_per_turn=1, deadline_seconds=1.0)
     return TOOL_SPECS.get(name) or ToolSpec(name, max_calls_per_turn=1_000)
 
 

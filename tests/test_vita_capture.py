@@ -376,6 +376,54 @@ async def test_fallo_transitorio_conserva_la_propuesta_y_reintenta_con_el_mismo_
     assert first == second  # mismo token y turnId → BACK devuelve el mismo recibo
 
 
+async def test_piloto_emite_plan_desde_modelo_sin_regex():
+    from app.vita.pilot import pilot_steps
+
+    graph, _ = capture_graph(
+        call(
+            "plan_ui_actions",
+            {
+                "steps": [
+                    {"type": "navigate", "target": "prof"},
+                    {"type": "navigate", "target": "home"},
+                ]
+            },
+            "p-1",
+        ),
+        AIMessage(content="Un momento."),
+    )
+    state = await graph.ainvoke(
+        {"input": "Quisiera echarle un vistazo a mi perfil y regresar al inicio"},
+        config=config("text", pilot_required=True, vita_safety=True),
+    )
+    assert pilot_steps(state["messages"], [], "text") == [
+        {"type": "navigate", "destination": "prof"},
+        {"type": "navigate", "destination": "home"},
+    ]
+
+
+async def test_piloto_no_acepta_segunda_decision_inventada_por_modelo(backend):
+    requests, state_backend = backend
+    state_backend["unusual"] = True
+    graph, _ = capture_graph(
+        call("record_measurement", WEIGHT, "p-1"),
+        AIMessage(content="¿Confirmas?"),
+        call("confirm_capture", {"confirmed": True, "confirmed_unusual": True}, "c-1"),
+        AIMessage(content="Confírmalo otra vez."),
+        call("confirm_capture", {"confirmed": True}, "c-2"),
+        AIMessage(content="Guardado."),
+    )
+    await graph.ainvoke(
+        {"input": "Registra mi peso 80,5 kg"}, config=config("text", pilot_required=True)
+    )
+    for n in (2, 3):
+        await graph.ainvoke(
+            {"input": "sí"}, config=config("text", execution=f"exec-{n}", pilot_required=True)
+        )
+        assert len(bodies(requests, "confirm")) == n - 2
+    assert bodies(requests, "confirm")[0]["confirmedUnusual"] is True
+
+
 async def test_valor_inusual_exige_confirmacion_adicional(backend):
     requests, state_backend = backend
     state_backend["unusual"] = True
@@ -687,9 +735,9 @@ async def test_never_infer_symptom_severity(backend):
 
 
 async def test_navigation_is_closed_and_current_turn_only():
-    from app.vita.actions import _DESTINATIONS, navigation_action
+    from app.vita.actions import VITA_DESTINATIONS, navigation_action
 
-    for destination, names in _DESTINATIONS.items():
+    for destination, names in VITA_DESTINATIONS.items():
         for name in names:
             assert navigation_action("Abre " + name)["destination"] == destination
     for unsafe in ("No abras mi perfil", "Open https://example.com", "abre inicio y borra"):

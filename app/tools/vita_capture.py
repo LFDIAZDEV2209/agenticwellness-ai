@@ -174,6 +174,11 @@ async def _propose(
                 {
                     "tool": name,
                     "token": token,
+                    **(
+                        {"pilot_session": configurable["voice_session_id"]}
+                        if configurable.get("pilot_screen")
+                        else {}
+                    ),
                     **meal_fields,
                     "channel": channel,
                     "turn_id": turn_id,
@@ -550,6 +555,22 @@ async def confirm_capture(
             },
             pending_artifact(proposals),
         )
+    if configurable.get("pilot_required") or any(p.get("pilot_session") for p in proposals):
+        from hashlib import sha256
+
+        if len(proposals) != 1:
+            return _failure("vita_capture_individual_confirmation_required")
+        proposal = proposals[0]
+        if proposal.get("pilot_session"):
+            digest = sha256(proposal["token"].encode()).hexdigest()
+            if (
+                configurable.get("pilot_ready") != digest
+                or configurable.get("voice_session_id") != proposal["pilot_session"]
+            ):
+                return _failure("vita_capture_summary_not_delivered")
+        # El modelo no puede certificar por sí solo una segunda respuesta humana.
+        confirmed_unusual = proposal.get("first_decision") is True
+        proposals = [{**proposal, "first_decision": True}]
     if any(p.get("requires_additional_confirmation") for p in proposals) and not confirmed_unusual:
         return _result(
             {
