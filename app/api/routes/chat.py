@@ -138,6 +138,10 @@ def _build_config(
         # El canal viene fijado en el request (no de `agent`, que el routing de
         # Vita reescribe con el especialista elegido).
         configurable["message_channel"] = request.channel
+        if request.supports_vita and request.channel != "whatsapp" and getattr(
+            settings, "vita_pilot_enabled", False
+        ):
+            configurable["pilot_required"] = True
         configurable["vita_safety"] = _uses_vita_safety(request)
         if request.channel_message_id:
             configurable["channel_message_id"] = request.channel_message_id
@@ -205,6 +209,24 @@ def _public_actions(state, language):
     return actions + proposal_actions(
         state.get("messages", [])[state.get("turn_start_index", 0) :], language
     )
+
+
+def _chat_actions(state: dict | None, request: ChatRequest) -> list[dict]:
+    actions = _public_actions(state, request.language)
+    if (
+        request.supports_vita
+        and request.channel != "whatsapp"
+        and getattr(get_settings(), "vita_pilot_enabled", False)
+        and (message := _last_ai_message(state))
+        and not safety_reason(message)
+    ):
+        from app.vita.pilot import pilot_steps
+
+        # El chat conserva las tarjetas v2 y el orden de las intenciones.
+        steps = pilot_steps(request.message, actions, "text")
+        if steps:
+            return steps
+    return actions
 
 
 def _last_ai_message(state: dict | None) -> AIMessage | None:
@@ -567,7 +589,7 @@ async def chat(
     return ChatResponse(
         thread_id=thread_id,
         answer=_extract_answer(result),
-        actions=_public_actions(result, request.language),
+        actions=_chat_actions(result, request),
         sources=result.get("data_sources", []),
         version_id=version_id,
         agent=result.get("agent") or request.agent or request.agent_type_id or "base",
@@ -845,7 +867,7 @@ async def chat_stream(
             "agent": request.agent_type_id or request.agent,
             "version_id": version_id,
             "routing_reason": getattr(graph, "reason", None),
-            "actions": _public_actions(final_state, request.language),
+            "actions": _chat_actions(final_state, request),
             "sources": final_state.get("data_sources", []) if final_state else [],
             "suggestions": [
                 s.model_dump()

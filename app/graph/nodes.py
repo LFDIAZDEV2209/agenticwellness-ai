@@ -641,6 +641,15 @@ def make_agent_node(
         prompt = context.prompt
         if attachment_block:
             prompt = _with_attachment_data(context, attachment_block)
+        if protected and configurable.get("pilot_screen"):
+            from app.vita.actions import _DESTINATIONS
+
+            screen = configurable["pilot_screen"]
+            if screen in _DESTINATIONS:
+                prompt += (
+                    f"\nPantalla actual: {screen}. No afirmes que se abrió o guardó algo "
+                    "sin acuse. Para el desayuno pregunta por alimento y porción si faltan."
+                )
         utterance = state.get("input", "")
         from app.vita.actions import capture_confirmation, navigation_action
         from app.vita.workout import command, guide
@@ -706,6 +715,8 @@ def make_agent_node(
                 if language == "en"
                 else "Toca el acceso para abrir esa pantalla."
             )
+            if configurable.get("pilot_screen"):
+                product_reply = "One moment." if language == "en" else "Un momento."
         elif (
             protected
             and direct_scope == "day"
