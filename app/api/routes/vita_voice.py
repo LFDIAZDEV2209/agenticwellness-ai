@@ -32,6 +32,7 @@ from app.vita.client import VitaAccessError, read_catalog
 from app.vita.locking import ThreadBusyError
 from app.vita.pilot import pilot_context, pilot_exchange, pilot_steps
 from app.vita.runtime import resolve_turn
+from app.voice import client_ui
 from app.voice.context import verify_context
 from app.voice.delivery import VoiceSentenceEmitter, voice_turn_has_results
 from app.voice.input import compose_voice_input
@@ -99,7 +100,7 @@ class CompletionRequest(BaseModel):
         if index < 0 or not (self.messages[index].content or "").strip():
             raise ValueError("last_user_message_required")
         if self.messages[-1].role != "user" and not valid_language_followup(self.messages):
-            raise ValueError("last_user_message_required")
+            client_ui.chain(self.messages)
         if sum(len(m.content or "") for m in self.messages) > 64_000:
             raise ValueError("history_limit")
         return self
@@ -180,6 +181,34 @@ async def completion(
         _check_rate_limit(http_request, record.user_id)
         ordinal, prefix, previous = history_identity(payload.messages)
         switch = language_switch(payload.messages, payload.tools, record.language)
+        ui_call = None
+        ui_history = []
+        ui_return = payload.messages[-1].role == "tool" and not valid_language_followup(
+            payload.messages
+        )
+        eligible = (
+            getattr(settings, "vita_pilot_enabled", False)
+            and record.version_id
+            and record.version_id == getattr(settings, "vita_elevenlabs_version_id", None)
+            and client_ui.advertised(payload.tools)
+        )
+        ui_binding = (settings.vita_voice_context_secret, record.id, prefix)
+        if ui_return:
+            if not eligible:
+                raise HTTPException(status_code=403, detail="vita_ui_unavailable")
+            try:
+                ui_history = client_ui.chain(payload.messages, ui_binding)
+            except ValueError as exc:
+                raise HTTPException(status_code=409, detail="vita_ui_binding") from exc
+        if eligible and not switch and (ui_return or payload.messages[-1].role == "user"):
+            screen = await pilot_context(record.user_id, record.id)
+            if screen and not screen.get("ready") and len(ui_history) <= client_ui.MAX_STEPS:
+                args = await client_ui.choose(
+                    payload.messages[latest_user_index(payload.messages)].content,
+                    screen["screen"], ui_history,
+                )
+                if args:
+                    ui_call = client_ui.tool_chunk(*ui_binding, len(ui_history), args)
         binding = VoiceBinding(record.id, record.user_id, record.thread_id, record.conversation_id)
         admission = await voice_store.admit_turn(
             binding,
@@ -187,7 +216,7 @@ async def completion(
             x_vita_turn,
             prefix,
             previous,
-            phase="control" if switch else "utterance",
+            phase="control" if switch or ui_call else "utterance",
         )
         if admission.action == "wait":
             admission = await voice_store.wait_for_turn(
@@ -291,7 +320,7 @@ async def completion(
                 "choices": [
                     {
                         "index": 0,
-                        "delta": {"tool_calls": [language_chunk(response_id, switch)]},
+                        "delta": {"tool_calls": [ui_call or language_chunk(response_id, switch)]},
                         "finish_reason": None,
                     }
                 ],
@@ -377,6 +406,10 @@ async def completion(
                     yield 'data: {"error":{"code":"voice_turn_interrupted"}}\n\n'
 
         return StreamingResponse(replay(), media_type="text/event-stream")
+    if ui_history:
+        config["configurable"]["vita_ui_reply"] = client_ui.status_reply(
+            ui_history, request.language == "en"
+        )
     try:
         turn = await resolve_turn(
             user_id=record.user_id,
