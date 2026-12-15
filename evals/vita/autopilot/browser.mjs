@@ -1,8 +1,11 @@
 // Se inserta en el arnés temporal de Antares después de crear el contexto.
       const metrics={console:[],network:[],actions:[],acks:[],fault:"",writes:0};
       let proposal=null, received=null, permit=false, frame=null;
+      page.on("requestfailed",req=>{
+        if(req.failure()?.errorText!=="net::ERR_ABORTED") metrics.network.push("request_failed");
+      });
       page.on("pageerror",e=>metrics.console.push(e.name));
-      page.on("console",m=>{if(m.type()==="error") metrics.console.push("console_error")});
+      page.on("console",m=>{if(m.type()==="error") metrics.console.push(/network|fetch|resource/i.test(m.text())?"console_red":/webgl|canvas/i.test(m.text())?"console_render":"console_error")});
       page.on("response",r=>{if(r.status()>=400) metrics.network.push("http_"+r.status())});
       await context.route("**/*",route=>{
         const url=new URL(route.request().url());
@@ -68,7 +71,20 @@
             }else{
               permit=await requestQA("decision",{id:task.id,phrase:task.answer});
               if(permit) await card.getByRole("button",{name:"Confirmar",exact:true}).click({timeout:2600});
-              else await page.evaluate(()=>window.qaPilot.stop());
+              else if(task.answer.startsWith("no,")){
+                const replacement=await requestQA("revise",{id:task.id});
+                await page.evaluate(()=>window.qaPilot.stop());
+                await expect.poll(()=>cancelled).toBeTruthy();
+                if(replacement.proposalId && replacement.proposalId!==proposal){
+                  await page.evaluate(()=>window.qaPilot.loop.begin(crypto.randomUUID()));
+                  ready=0;cancelled=false;
+                  frame=[replacement];
+                  await expect.poll(()=>ready,{timeout:8500}).toBeGreaterThan(0);
+                  await expect(card).toBeVisible();
+                  metrics.revised=await card.innerText().then(s=>/\b200\b/.test(s));
+                  await page.evaluate(()=>window.qaPilot.stop());
+                }
+              } else await page.evaluate(()=>window.qaPilot.stop());
             }
             if(!received && !permit)await expect.poll(()=>cancelled||!!received,{timeout:3500}).toBeTruthy();
           }

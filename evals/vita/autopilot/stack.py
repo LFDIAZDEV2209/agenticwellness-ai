@@ -113,7 +113,7 @@ def backend():
             env.update(
                 VITA_QA_DIR=folder,
                 VITA_QA_KEY=key,
-                COP_TEST_DB_CONNECTION=f"Host=127.0.0.1;Port={port};Database=vita_qa_test;Username=postgres;Password={password}",
+                COP_TEST_DB_CONNECTION=f"Host=127.0.0.1;Port={port};Database=vita_qa_test;Username=postgres;Password={password};Pooling=false",
             )
             process = subprocess.Popen(
                 [
@@ -174,7 +174,7 @@ def backend():
                         port=port,
                         user="postgres",
                         password=password,
-                        dbname=meta["database"],
+                        dbname="postgres",
                         autocommit=True,
                     ) as db,
                     httpx.Client(
@@ -189,7 +189,44 @@ def backend():
                     if res.status_code != 200:
                         raise RuntimeError("Perfil HTTP " + str(res.status_code))
                     print("Backend local verificado", flush=True)
-                    yield meta, client, db
+                    seed = psycopg.sql.Identifier(meta["database"])
+                    db.execute(
+                        psycopg.sql.SQL("CREATE DATABASE vita_baseline TEMPLATE {}").format(seed)
+                    )
+
+                    class LocalDB:
+                        def __init__(self):
+                            self.conn = self.connect()
+
+                        def connect(self):
+                            return psycopg.connect(
+                                host="127.0.0.1",
+                                port=port,
+                                user="postgres",
+                                password=password,
+                                dbname=meta["database"],
+                                autocommit=True,
+                            )
+
+                        def execute(self, *a):
+                            return self.conn.execute(*a)
+
+                        def reset(self):
+                            self.conn.close()
+                            old = psycopg.sql.Identifier("completed_" + secrets.token_hex(8))
+                            sql = psycopg.sql.SQL
+                            db.execute(sql("ALTER DATABASE {} RENAME TO {}").format(seed, old))
+                            db.execute(
+                                sql("CREATE DATABASE {} TEMPLATE vita_baseline").format(seed)
+                            )
+                            self.conn = self.connect()
+                            db.execute(sql("DROP DATABASE {}").format(old))
+
+                    local = LocalDB()
+                    try:
+                        yield meta, client, local
+                    finally:
+                        local.conn.close()
             finally:
                 (Path(folder) / "stop").touch()
                 try:

@@ -1,4 +1,7 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using CoppAddresd.Application.Common;
 using CoppAddresd.Application.Features.ProgramProgress.Commands.BulkAssignProgramContent;
 using CoppAddresd.Application.Interfaces;
@@ -29,6 +32,7 @@ public sealed partial class NutritionPlanWorkflowTests
         week.TasksSnapshot = WeekSnapshotJson.Serialize([
             new WeekSnapshotTaskRow(3, "emocional", 10, 1), new WeekSnapshotTaskRow(3, "podcast", 10, 2)
         ]);
+        db.HabitTemplates.Add(new() { Id = Guid.NewGuid(), Code = "agua", Name = "Agua", Category = "hidratacion" });
         await db.SaveChangesAsync();
         await VitaAMetricAsync(db, "weight", "kg", "kg", "body_comp");
         var day = seed.Start.AddDays(2);
@@ -40,7 +44,12 @@ public sealed partial class NutritionPlanWorkflowTests
                 ["08:00", "20:00"], "America/Bogota", day.AddDays(-1), null), default);
         await using var host = await VitaAHostAsync(captureEnabled: true, clock: clock,
             metrics: Substitute.For<IProgramMetricsQueue>(),
-            configureServices: s => s.PostConfigure<AiServiceSettings>(v => v.InternalApiKey = key));
+            configureServices: services =>
+            {
+                AddNextStepRepositories(services);
+                services.AddSingleton<IStartupFilter>(new AutopilotLog());
+                services.PostConfigure<AiServiceSettings>(v => v.InternalApiKey = key);
+            });
         using var client = VitaAClient(host, attachKey: false);
         var ready = Path.Combine(folder, "ready");
         await File.WriteAllTextAsync(ready+".tmp", JsonSerializer.Serialize(new {
@@ -50,5 +59,24 @@ public sealed partial class NutritionPlanWorkflowTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(90));
         while (!File.Exists(Path.Combine(folder, "stop")))
             await Task.Delay(300, timeout.Token);
+    }
+
+    // Registrar solo el código HTTP y duración del servidor, sin parámetros ni cabeceras de entrada.
+    private sealed class AutopilotLog : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (HttpContext context, RequestDelegate call) =>
+            {
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                context.Response.OnStarting(() =>
+                {
+                    context.Response.Headers["X-QA-Log"] = $"{context.Response.StatusCode}:{timer.ElapsedMilliseconds}";
+                    return Task.CompletedTask;
+                });
+                await call(context);
+            });
+            next(app);
+        };
     }
 }

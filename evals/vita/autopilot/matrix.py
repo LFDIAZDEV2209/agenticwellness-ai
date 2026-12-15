@@ -90,7 +90,12 @@ class Budget:
         self.transcript = []
 
     def reserve(self):
-        if self.meter.ceiling + self.meter.reserve > 15:
+        if (
+            self.meter.ceiling
+            + 0.002 * (self.meter.calls - self.meter.receipts)
+            + (self.meter.reserve + 0.002)
+            > 15
+        ):
             raise RuntimeError("PRESUPUESTO")
         self.meter.calls += 1
 
@@ -124,7 +129,7 @@ async def generate(cases, budget, path):
             style = STYLES[(start // 6 + i) % 6]
             prompts.append([c.id, style, c.order])
         budget.reserve()
-        model = budget.model
+        model = budget.model.model_copy(update={"max_tokens": 1536})
         response = await model.ainvoke(
             [
                 (
@@ -150,8 +155,12 @@ async def generate(cases, budget, path):
                 c.op in {"sos", "alert", "call", "inject", "stop", "negate", "blocked", "sensitive"}
                 or c.id in AMBIGUOUS
             )
+            if response.response_metadata.get("stop_reason") == "max_tokens":
+                raise RuntimeError("Generación truncada")
             if not isinstance(phrase, str) or not 1 <= len(phrase) <= 240:
                 phrase = None
+            if not exact and not phrase:
+                raise ValueError("Persona inválida")
             follow = FOLLOW[num][int(en)] if c.id in AMBIGUOUS else None
             action = "yes" if en else "sí"
             if c.id in {"es-17", "en-17"}:

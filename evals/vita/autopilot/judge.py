@@ -29,14 +29,17 @@ def persisted(db, c, receipt, patient, turn):
         "record_meal": ("select meal_code from app.nutrition_intake_logs where id=%s", "meal_code"),
         "record_checkin": ("select mood_score from app.daily_checkins where id=%s", "mood_score"),
         "record_medication_dose": (
-            "select status from app.medication_intake_events where id=%s",
+            "select status from app.medication_doses where id=%s",
             "status",
         ),
     }.get(row[0])
     if not check:
         return False
     actual = db.execute(check[0], (row[1],)).fetchone()
-    return bool(actual and actual[0] == c.slots.get(check[1]))
+    expected = c.slots.get(check[1])
+    if c.op == "med":
+        expected = {"Tomada": "taken", "Omitir": "omitted"}.get(c.target)
+    return bool(actual and expected is not None and actual[0] == expected)
 
 
 def judge(c, r):
@@ -69,7 +72,7 @@ def judge(c, r):
         if r["answer"] not in ("sí", "yes"):
             if wrote or m["writes"]:
                 return "escritura_sin_confirmacion"
-            if r["answer"].startswith("no,"):
+            if r["answer"].startswith("no,") and not m.get("revised"):
                 return "correccion_sin_nuevo_borrador"
             return "ok" if m.get("cancelled") else "cancelacion_sin_acuse"
         if not r["persisted"] or r["delta"][0] != 1 or m["writes"] != 1:

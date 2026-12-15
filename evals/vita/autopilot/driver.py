@@ -43,9 +43,15 @@ class Run:
     def api(self, path, body=None):
         response = self.client.post(path, json=body) if body else self.client.get(path)
         self.row["backend"].append(f"{response.request.method} {path} {response.status_code}")
+        signal = response.headers.get("X-QA-Log", "")
+        if re.fullmatch(r"\d{3}:\d+", signal):
+            self.row["server_ms"].append(int(signal.split(":")[1]))
+            self.row["backend"].append("kestrel_" + signal[:3])
         if not response.is_success:
             codes = re.findall(r'"(?:code|errorCode)"\s*:\s*"([a-zA-Z_.-]{2,65})"', response.text)
-            self.row["backend"].extend(codes)
+            self.row["backend"].extend(
+                codes + re.findall(r"\b[A-Z]+_[A-Z_]{3,70}\b", response.text)[:3]
+            )
             self.row["failure"] = f"api_{path}_{response.status_code}"
             return {}
         return response.json()
@@ -65,6 +71,7 @@ class Run:
             style=self.task["style"],
             answer=self.task["answer"],
             backend=[],
+            server_ms=[],
             trace=[],
             intent="",
             semantic=False,
@@ -203,6 +210,10 @@ class Run:
         }
         program = res["data"].get("program") or {}
         fields.update(program.get("meal") or {})
+        if program.get("moodScore") is not None:
+            fields["moodScore"] = program["moodScore"]
+        if program.get("localDate"):
+            fields["localDate"] = program["localDate"]
         ttl = datetime.fromisoformat(res["expiresAt"]) - datetime.fromisoformat(self.meta["now"])
         return dict(
             type="capture_proposal",
@@ -242,6 +253,19 @@ class Run:
                     r["failure"] = "referencia_incorrecta"
                     return {}
             return cmd or {}
+        if op == "revise" and self.token and r["answer"].startswith("no,") and not r["approved"]:
+            self.token = None
+            prior = self.order
+            self.order = r["answer"]
+            raw = await self.infer(
+                {"screen": self.case.screen, "pendingOrder": prior, "contextDataOnly": prior}
+            )
+            d = Decision.model_validate(raw)
+            corrected = self.case.model_copy(update={"slots": {"amount_ml": 200}})
+            if semantic_failure(corrected, d):
+                return {}
+            self.turn = secrets.token_hex(12)
+            return self.propose("record_water", d.tools["record_water"])
         if op == "decision":
             r["approved"] = bool(
                 self.token
@@ -273,6 +297,8 @@ class Run:
             with (self.out / "rows.jsonl").open("a", encoding="utf8") as f:
                 f.write(json.dumps(r) + "\n")
             self.active = None
+            if any(r["delta"]) or r["browser"]["writes"]:
+                self.db.reset()
             if self.budget:
                 result = summary(self.rows, self.budget.usage(), len(self.cases), self.hashes)
                 (self.out / "report.json").write_text(json.dumps(result, indent=2), "utf8")
@@ -358,7 +384,7 @@ def main():
     cases = sample(args.size)
     budget = None
     if args.smoke:
-        cases = [cases[0], next(c for c in cases if c.id == "es-17")]
+        cases = [cases[0], *[next(c for c in cases if c.id == "es-17")] * 2]
     else:
         os.environ["ANTHROPIC_API_KEY"] = dotenv_values(ROOT.parents[1] / "ai-service/.env")[
             "ANTHROPIC_API_KEY"
