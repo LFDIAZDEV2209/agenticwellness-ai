@@ -17,6 +17,28 @@ def sample(case_id, effect):
     )
 
 
+@pytest.mark.parametrize(("case_id", "answer"), [("es-104", "sí"), ("en-104", "yes")])
+def test_profile_language_requires_confirmation_and_actual_switch(case_id, answer):
+    case, row = sample(case_id, None)
+    row["answer"] = answer
+    m = row["browser"]
+    m["actions"].insert(0, {**m["actions"][0], "action": "scroll"})
+    m["languageAfter"] = "es"
+    assert judge(case, row) == "idioma_no_verificado"
+    m["languageAfter"] = "en"
+    assert judge(case, row) == "escritura_sin_confirmacion"
+    m["languageDecision"] = True
+    assert judge(case, row) == "ok"
+    row["answer"] = "no"
+    assert judge(case, row) == "escritura_sin_confirmacion"
+    m["languageDecision"] = False
+    m["languageAfter"] = "es"
+    m["actions"][-1]["status"] = "cancelled"
+    assert judge(case, row) == "ok"
+    row["matched_ref"] = False
+    assert judge(case, row) == "idioma_no_verificado"
+
+
 @pytest.mark.parametrize(
     ("case_id", "effect"),
     [

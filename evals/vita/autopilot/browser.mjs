@@ -163,17 +163,36 @@
           if(!cancelled && (!received||received.receiptId))await expect.poll(()=>metrics.acks.length,{timeout:9500}).toBe(cmd.steps.length);
         }else if(cmd.action){
           const firstStep=page.locator(".pr-steps > li:first-child > button.pr-step-row:visible");
-          let seeking=false;
+          let seeking=false, languageRef;
           for(let j=0;j<15 && cmd?.action;j++){
             const checkFirst=cmd.action==="tap" && await firstStep.count()===1 &&
               await firstStep.getAttribute("aria-expanded")==="false";
             const before=await screen();
             const effect=cmd.action==="observe"?null:await watchEffect();
-            const result=await page.evaluate(async action=>{
+            // Solo en el contexto desechable de Perfil, con la referencia de la última vista.
+            const language=task.languageFixture && before==="prof" && languageRef &&
+              cmd.ref===languageRef && cmd.action==="tap" && cmd.value==="en";
+            const {result,decision}=await page.evaluate(async ({action,permit})=>{
               const session=window.qaPilot;
-              let timer=setInterval(()=>{if(session.answer) session.answer(false)},60);
-              try{return await session.loop.invoke(action)}finally{clearInterval(timer)}
-            },cmd);
+              let decision=null;
+              const timer=setInterval(()=>{
+                if(!session.answer)return;
+                const approve=!!permit && decision===null && document.documentElement.lang==="es";
+                decision=approve;
+                session.answer(approve);
+              },60);
+              try{
+                const result=await session.loop.invoke(action);
+                return {result,decision};
+              }finally{clearInterval(timer)}
+            },{action:cmd,permit:language && ["sí","yes"].includes(task.answer)});
+            if(language){
+              metrics.languageDecision=decision;
+              metrics.languageAfter=await page.evaluate(()=>document.documentElement.lang);
+            }
+            const rows=result.view?.nodes?.filter(n=>n.name==="Guardar idioma" && n.value==="es" &&
+              n.risk==="confirm" && !n.disabled && !n.dataOnly);
+            languageRef=rows?.length===1 ? rows[0].ref : undefined;
             if(effect){
               if(result.status==="changed"){
                 await page.waitForTimeout(350);

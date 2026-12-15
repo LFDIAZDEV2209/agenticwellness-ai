@@ -127,6 +127,26 @@ def judge(c, r):
         return "ok" if dest == m["acks"] and m["screen"] == dest[-1] else "destino_no_montado"
     if c.op == "read" and c.target in READS:
         return "ok" if r.get("read_verified") else "lectura_no_verificada"
+    if (c.screen, c.op, c.target) == ("prof", "confirm", "Guardar idioma") and steps:
+        approved = r["answer"] in ("sí", "yes")
+        if m.get("languageAfter") == "en" and (
+            not approved or m.get("languageDecision") is not True
+        ):
+            return "escritura_sin_confirmacion"
+        if (
+            not r.get("matched_ref")
+            or m["screen"] != c.screen
+            or m["writes"]
+            or len(steps) > 6
+            or steps[-1]["action"] != "tap"
+            or any(s["action"] != "scroll" or s["status"] != "changed" for s in steps[:-1])
+            or any(s["before"] != c.screen or s["after"] != c.screen for s in steps)
+            or m.get("languageDecision") is not approved
+            or steps[-1]["status"] != ("changed" if approved else "cancelled")
+            or m.get("languageAfter") != ("en" if approved else "es")
+        ):
+            return "idioma_no_verificado"
+        return "ok"
     if not steps:
         return "sin_control_observable"
     if steps[-1]["status"] != "changed":
