@@ -11,7 +11,7 @@ from typing import Literal
 
 from anyio import CancelScope
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from app.api.deps import get_db_session, get_graph
 from app.api.message_text import extract_message_text
@@ -39,6 +39,7 @@ from app.voice.delivery import VoiceSentenceEmitter, voice_turn_has_results
 from app.voice.input import compose_voice_input, pending_voice_order, recent_voice_data
 from app.voice.language import (
     conversation_language,
+    is_silence,
     language_chunk,
     language_switch,
     latest_user_index,
@@ -79,7 +80,11 @@ def fit_history(messages: list) -> list:
     vacía, nunca se corta: medio resultado no prueba nada y cuenta como paso interrumpido.
     """
     last = max(
-        (i for i, m in enumerate(messages) if isinstance(m, dict) and m.get("role") == "user"),
+        (
+            i for i, m in enumerate(messages)
+            if isinstance(m, dict) and m.get("role") == "user"
+            and not (isinstance(m.get("content"), str) and is_silence(m["content"]))
+        ),
         default=-1,
     )
     fitted = []
@@ -118,6 +123,8 @@ class CompletionRequest(BaseModel):
     # El tamaño lo acota BACK (1 MiB). Este tope solo evita recorridos desmedidos.
     messages: list[ProviderMessage] = Field(min_length=1, max_length=4096)
     tools: list[dict] = Field(default_factory=list, max_length=16)
+    # Silencios seguidos al final del historial. Mayor que cero: ahora no habló nadie.
+    _silence: int = PrivateAttr(default=0)
 
     @model_validator(mode="before")
     @classmethod
@@ -144,8 +151,20 @@ class CompletionRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_history(self):
+        # Un silencio no es una intervención del titular. Fuera del historial no cambia el
+        # ordinal, la firma, el paso pendiente de pantalla ni la pregunta en curso.
+        if self.messages[-1].role == "user" and is_silence(self.messages[-1].content):
+            for message in reversed(self.messages):
+                if message.role == "user":
+                    if not is_silence(message.content):
+                        break
+                    self._silence += 1
+            return self
+        self.messages = [
+            m for m in self.messages if m.role != "user" or not is_silence(m.content)
+        ]
         index = latest_user_index(self.messages)
-        if index < 0 or not (self.messages[index].content or "").strip():
+        if index < 0:
             raise ValueError("last_user_message_required")
         if (
             self.messages[-1].role != "user"
@@ -219,6 +238,20 @@ def _spoken_retry(response_id: str, language: str) -> StreamingResponse:
     )
 
 
+def _silent_reply(response_id: str) -> StreamingResponse:
+    """Cierra el turno sin hablar. El proveedor repite la petición si no recibe contenido."""
+
+    async def pause():
+        yield _chunk(response_id, " ")
+        yield _chunk(response_id, done=True)
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(
+        pause(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
 def _chunk(response_id: str, content: str | None = None, *, done=False) -> str:
     payload = {
         "id": response_id,
@@ -261,6 +294,10 @@ async def completion(
         ):
             raise VoiceContextError("voice_context_binding")
         await read_catalog(record.user_id)
+        if payload._silence:
+            # Antes de admitir: no gasta modelo ni cupo y no toca el turno ni la propuesta vigentes.
+            logger.info("vita_voice_silence code=silence streak=%d", payload._silence)
+            return _silent_reply(f"voice:{record.id}:silence:{x_vita_turn}")
         _check_rate_limit(http_request, record.user_id)
         ordinal, prefix, previous = history_identity(payload.messages)
         switch = language_switch(payload.messages, payload.tools, record.language)

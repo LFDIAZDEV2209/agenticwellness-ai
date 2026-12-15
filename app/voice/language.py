@@ -7,6 +7,11 @@ from typing import Any
 from app.graph.language import detect_turn_language
 
 
+def is_silence(text: str | None) -> bool:
+    """Sin letras ni números no habló nadie: «...» lo manda el proveedor al vencer la espera."""
+    return not any(char.isalnum() for char in text or "")
+
+
 def latest_user_index(messages) -> int:
     return max((i for i, message in enumerate(messages) if message.role == "user"), default=-1)
 
