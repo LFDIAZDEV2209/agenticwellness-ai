@@ -323,7 +323,9 @@ async def post(rig, payload=None, headers=None):
 LANGUAGE_TOOLS = [{"type": "function", "function": {"name": "language_detection"}}]
 
 
-async def test_vita_ui_ack_precedes_planning_and_rechecks_epoch(rig):
+@pytest.mark.parametrize("interrupt", [True, False])
+async def test_vita_ui_ack_precedes_planning_and_rechecks_epoch(rig, interrupt, caplog):
+    caplog.set_level("INFO", logger=vita_voice.__name__)
     settings = get_settings()
     rig.store.record.version_id = "fixture"
     rig.monkeypatch.setattr(settings, "vita_elevenlabs_version_id", "fixture")
@@ -343,9 +345,20 @@ async def test_vita_ui_ack_precedes_planning_and_rechecks_epoch(rig):
     stream = response.body_iterator
     assert "Un momento." in await anext(stream)
     choose.assert_not_awaited()
-    rig.store.receipts[1].status = "interrupted"
-    assert [chunk async for chunk in stream] == ["data: [DONE]\n\n"]
-    choose.assert_not_awaited()
+    assert "vita_ui_ack elapsed_ms=" in caplog.text
+    if interrupt:
+        rig.store.receipts[1].status = "interrupted"
+        assert [chunk async for chunk in stream] == ["data: [DONE]\n\n"]
+        choose.assert_not_awaited()
+        assert "vita_ui_step" not in caplog.text
+    else:
+        first = json.loads((await anext(stream))[6:])
+        call = first["choices"][0]["delta"]["tool_calls"][0]
+        assert json.loads(call["function"]["arguments"]) == {"action": "observe"}
+        assert "vita_ui_step index=0 elapsed_ms=" in caplog.text
+        assert (await anext(stream)).startswith("data: ")
+        assert [chunk async for chunk in stream] == ["data: [DONE]\n\n"]
+        choose.assert_awaited_once()
     rig.resolver.assert_not_awaited()
 
 

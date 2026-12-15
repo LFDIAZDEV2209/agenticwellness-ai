@@ -250,6 +250,9 @@ async def completion(
             if not ui_history:
                 lang = conversation_language(payload.messages, record.language)
                 ack = "One moment. " if lang == "en" else "Un momento. "
+                logger.info(
+                    "vita_ui_ack elapsed_ms=%d", (time.perf_counter() - request_started) * 1000
+                )
                 yield _chunk(admission.response_message_id, ack)
                 await voice_store.check_current(admission)
             args = await client_ui.choose(
@@ -398,6 +401,11 @@ async def _deliver_turn(
                 ):
                     await history_service.before_turn_locked(base_graph, config)
                     await voice_store.check_current(admission)
+                    if ui_call:
+                        logger.info(
+                            "vita_ui_step index=%d elapsed_ms=%d",
+                            len(ui_history), (time.perf_counter() - request_started) * 1000,
+                        )
                     yield f"data: {json.dumps(data)}\n\n"
                     data["choices"] = [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]
                     yield f"data: {json.dumps(data)}\n\n"
