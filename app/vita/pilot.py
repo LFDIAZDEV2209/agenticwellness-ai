@@ -1,5 +1,6 @@
 """Plan del modelo sin identidad, tokens ni valores para guardar en sus argumentos."""
 
+import asyncio
 import json
 import logging
 import re
@@ -149,6 +150,10 @@ def voice_steps(
     )
 
 
+# La app detecta la sesión perdida al reconectar (1 s) y abre otra en una ida y vuelta.
+REOPEN_WAIT = 1.2
+
+
 async def pilot_exchange(
     operation: str, user_id: str, body: dict[str, Any]
 ) -> dict[str, Any] | None:
@@ -158,13 +163,33 @@ async def pilot_exchange(
     except (TimeoutError, httpx.HTTPError, ValueError, VitaAccessError):
         logger.warning("vita_pilot_transport_unavailable")
         return None
+    if operation == "context":
+        # Con sesión vigente BACK siempre responde 200, aunque la pantalla no cambie. Un 204 es
+        # una sesión caducada o aún sin abrir, y el 409 propio, una que ya no se puede leer.
+        detail = value.get("detail") if isinstance(value, dict) else None
+        if status == 204 or (status == 409 and detail == "VITA_PILOT_SESSION_LOST"):
+            return {"lost": "absent" if status == 204 else "unreadable"}
     if status != 200 or not isinstance(value, dict):
         return None
     return value
 
 
-async def pilot_context(user_id: str, session: str) -> dict[str, Any] | None:
+async def pilot_context(
+    user_id: str, session: str, reopening: bool = False
+) -> dict[str, Any] | None:
+    """Pantalla y revisión vigentes.
+
+    Con `reopening`, una sesión perdida o caducada se vuelve a leer una sola vez: la app la
+    abre sola y la orden en curso continúa sin repetirla.
+    """
     context = await pilot_exchange("context", user_id, {"sessionId": session})
+    if reopening and context and (reason := context.get("lost")):
+        await asyncio.sleep(REOPEN_WAIT)
+        context = await pilot_exchange("context", user_id, {"sessionId": session})
+        logger.warning(
+            "vita_pilot_session_lost reason=%s recovered=%s",
+            reason, bool(context and "lost" not in context),
+        )
     if (
         context
         and context.get("planVersion") == 1
