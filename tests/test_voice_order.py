@@ -23,6 +23,67 @@ def test_compound():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("text", "code"),
+    [
+        ("Reserva una cita", "appointment"),
+        ("Book an appointment", "appointment"),
+        ("Cambia mi cita", "reschedule"),
+        ("Reschedule my appointment", "reschedule"),
+        ("Cancela la reserva", "cancel_appointment"),
+        ("Cancel my appointment", "cancel_appointment"),
+        ("Vita, reprograma mi próxima cita para el lunes", "reschedule"),
+        ("Show my day and cancel my booking", "cancel_appointment"),
+    ],
+)
+async def test_no_appointment_mutations(monkeypatch, text, code):
+    from app.voice.order_targets import blocked_appointment
+
+    factory = MagicMock()
+    monkeypatch.setattr(client_ui, "get_chat_model", factory)
+    assert blocked_appointment(text) == code
+    for history in (
+        [],
+        [({"action": "observe"}, {"view": {"nodes": [{"ref": "r1", "risk": "free"}]}})],
+    ):
+        result = await client_ui.plan_order(text, "home", history)
+        assert result["intent"] == "blocked"
+        assert not any(
+            result[key] for key in ("choice", "screen", "goal", "plan", "steps", "tools")
+        )
+    factory.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Ver mi cita",
+        "Muestra mi agenda de citas",
+        "Show my schedule of appointments",
+        "Cancel the timer and show my appointment",
+        "Show my appointments",
+        "Cancela el temporizador",
+        "¿A qué hora es mi reserva?",
+        "Cambia mi objetivo",
+    ],
+)
+def test_appointment_read_or_unrelated_action(text):
+    from app.voice.order_targets import blocked_appointment
+
+    assert blocked_appointment(text) is None
+
+
+@pytest.mark.parametrize(
+    "node", [{"capability": "reschedule"}, {"name": "Cancelar cita"}, {"name": "Book appointment"}]
+)
+def test_appointment_is_blocked_even_when_mislabeled_free(node):
+    view = {"nodes": [{"ref": "r1", "risk": "free", **node}]}
+    assert not client_ui.control_view(view)["controls"]
+    result = validated(Order(steps=[Step(op="tap", ref="r1", value="")]), "Eso", view)
+    assert result["intent"] == "blocked" and not result["choice"]
+
+
+@pytest.mark.asyncio
 async def test_one_call(monkeypatch):
     model = MagicMock()
     request = AsyncMock(return_value=Order(steps=[Step(op="scroll", ref="r1", value="down")]))

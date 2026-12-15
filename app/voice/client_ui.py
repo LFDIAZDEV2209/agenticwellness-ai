@@ -26,6 +26,7 @@ from app.voice.order import (
     Sequence,
     validated,
 )
+from app.voice.order_targets import blocked_appointment, restricted_control
 
 logger = logging.getLogger(__name__)
 MAX_STEPS = 15
@@ -120,7 +121,7 @@ def control_view(view: dict) -> dict:
         if not isinstance(node, dict):
             continue
         label = node.get("name", "")
-        if node.get("risk") == "blocked":
+        if node.get("risk") == "blocked" or restricted_control(node):
             code = node.get("capability")
             if isinstance(code, str) and code in BLOCK_CODES:
                 restricted.append(code.replace("_", " "))
@@ -223,6 +224,16 @@ Destinos:
 
 async def plan_order(text: str, screen: str | dict, history: list) -> dict:
     """Interfaz común de voz y evaluación. Propaga errores del proveedor y del contrato."""
+    if blocked_appointment(text):
+        return {
+            "intent": "blocked",
+            "choice": None,
+            "screen": "",
+            "goal": "",
+            "plan": [],
+            "steps": [],
+            "tools": {},
+        }
     view = history[-1][1].get("view", {}) if history else {}
     if not history and isinstance(screen, dict) and isinstance(screen.get("contextDataOnly"), str):
         view = {"contextDataOnly": screen["contextDataOnly"]}

@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.tools.vita import VITA_READ_TOOL_NAMES
 from app.vita.actions import VITA_DESTINATIONS
 from app.vita.pilot import TARGETS, PilotPlan
+from app.voice.order_targets import BLOCKED_APPOINTMENTS, restricted_control
 from app.voice.order_targets import TARGETS as UI
 
 GESTURES = ("tap", "scroll", "swipe", "type", "clear", "select", "toggle", "back", "close", "open")
@@ -207,9 +208,7 @@ BLOCK_CODES = frozenset(
         "attach",
         "moderation",
         "microphone",
-        "appointment",
-        "reschedule",
-        "cancel_appointment",
+        *BLOCKED_APPOINTMENTS,
         "pair",
         "recovery",
         "activation",
@@ -246,10 +245,8 @@ RESTRICTIONS = frozenset(
         "Adjuntar",
         "Moderación",
         "Micrófono",
-        "Reserva",
+        *(label for rule in BLOCKED_APPOINTMENTS.values() for label in rule.labels),
         "Sala",
-        "Reagendar",
-        "Cancelar cita",
         "Emparejar",
         "Recuperación",
         "Activación",
@@ -324,7 +321,8 @@ def validated(order: Order | SemanticOrder, text: str, view: dict) -> dict:
                 raise ValueError("unknown_reference")
             node = matches[0]
             if (
-                node.get("dataOnly")
+                restricted_control(node)
+                or node.get("dataOnly")
                 or node.get("disabled")
                 or node.get("risk") not in ("free", "confirm", "sos")
             ):

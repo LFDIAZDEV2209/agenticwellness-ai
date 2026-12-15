@@ -1,6 +1,110 @@
 """Vocabulario de objetivos. No concede acceso ni apunta a elementos del DOM."""
 
+import re
 from dataclasses import dataclass
+
+from app.vita.routing import normalize
+
+
+@dataclass(frozen=True)
+class BlockedCapability:
+    labels: tuple[str, ...]
+    verbs: tuple[str, ...]
+
+
+# Mismos códigos que las capacidades restringidas de Antares. No son destinos.
+BLOCKED_APPOINTMENTS = {
+    "appointment": BlockedCapability(
+        ("Reserva", "Reservar cita", "Agendar cita", "Book appointment", "Schedule appointment"),
+        (
+            "reserva",
+            "reservar",
+            "reservame",
+            "agenda",
+            "agendar",
+            "agendame",
+            "book",
+            "schedule",
+            "make",
+        ),
+    ),
+    "reschedule": BlockedCapability(
+        ("Reagendar", "Reagendar cita", "Reschedule", "Reschedule appointment"),
+        (
+            "reagenda",
+            "reagendar",
+            "reprograma",
+            "reprogramar",
+            "cambia",
+            "cambiar",
+            "mueve",
+            "mover",
+            "aplaza",
+            "posponer",
+            "reschedule",
+            "rebook",
+            "change",
+            "move",
+            "postpone",
+        ),
+    ),
+    "cancel_appointment": BlockedCapability(
+        ("Cancelar cita", "Cancelar reserva", "Cancel appointment", "Cancel booking"),
+        ("cancela", "cancelar", "cancelame", "anula", "anular", "cancel"),
+    ),
+}
+_OBJECTS = {
+    "cita",
+    "citas",
+    "reserva",
+    "reservas",
+    "appointment",
+    "appointments",
+    "booking",
+    "bookings",
+    "reservation",
+    "reservations",
+}
+_VERBS = {verb: code for code, rule in BLOCKED_APPOINTMENTS.items() for verb in rule.verbs}
+_LABELS = {normalize(label) for rule in BLOCKED_APPOINTMENTS.values() for label in rule.labels}
+
+
+def blocked_appointment(text: str) -> str | None:
+    """Denegación local de mutaciones explícitas, sin inferir permisos de la pantalla."""
+    words = re.findall(r"\w+", normalize(text))
+    for i, word in enumerate(words):
+        if (
+            word in {"reserva", "agenda", "schedule", "book"}
+            and i
+            and words[i - 1]
+            in {
+                "la",
+                "una",
+                "mi",
+                "tu",
+                "the",
+                "your",
+                "my",
+            }
+        ):
+            continue
+        code = _VERBS.get(word)
+        if not code:
+            continue
+        for token in words[i + 1 : i + 6]:
+            if token in {"y", "and", "luego", "then", "pero", "but"}:
+                break
+            if token in _OBJECTS:
+                return code
+    return None
+
+
+def restricted_control(node: dict) -> bool:
+    capability = node.get("capability")
+    name = node.get("name")
+    return (isinstance(capability, str) and capability in BLOCKED_APPOINTMENTS) or (
+        isinstance(name, str) and normalize(name.strip()) in _LABELS
+    )
 
 
 @dataclass(frozen=True)
