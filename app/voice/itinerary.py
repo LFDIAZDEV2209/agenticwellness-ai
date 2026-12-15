@@ -12,6 +12,12 @@ _LOCAL = {"plan_back", "minimize_bubble"}
 def _matches(goal: str, node: dict) -> bool:
     target = TARGETS[goal]
     name = node.get("name")
+    if goal in {"read_notifications", "mark_read"}:
+        return (
+            name == target.label
+            and node.get("role") == "button"
+            and node.get("risk") == ("free" if goal == "read_notifications" else "confirm")
+        )
     if target.action == "scroll":
         return node.get("role") == "scroll" and node.get("risk") == "free"
     if goal == "plan_back":
@@ -108,6 +114,12 @@ def resume(history: list, view: dict, *, text: str = ""):
         return NotImplemented
     screen, _, pending = initial["value"].partition("|")
     goals = pending.split(",")
+    inbox = pending in {"read_notifications", "mark_read"}
+    if not inbox and any(goal in {"read_notifications", "mark_read"} for goal in goals):
+        return None
+    if pending == "mark_read":
+        # La pantalla inicial es Preferencias. Solo la bandeja puede ofrecer un aviso único.
+        goals = ["read_notifications", "mark_read"]
     local = not screen and pending in _LOCAL
     if local:
         screen = history[0][1].get("view", {}).get("screen")
@@ -149,6 +161,8 @@ def resume(history: list, view: dict, *, text: str = ""):
         if isinstance(node, dict) and not node.get("dataOnly") and _matches(goals[index], node)
     ]
     if not nodes:
+        if inbox:
+            return None
         if seek_first:
             if len(history) != 1 or view.get("next"):
                 return None
