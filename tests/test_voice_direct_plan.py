@@ -288,6 +288,30 @@ async def test_spoken_yes_confirms_without_a_decision(voice):
     voice.planner.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    "language,draft,final",
+    [("es", "Sí", "Sí, confirmo"), ("en", "Yes", "Yes, save it")],
+)
+async def test_yes_repeated_by_the_provider_still_confirms_once(
+    voice, language, draft, final
+):
+    """El primer «sí» quedó en el hilo como borrador y el proveedor lo reemplaza."""
+    voice.store.record.language = language
+    question = await propose_water(voice)
+    voice.pilot = {**voice.pilot, "ready": sha256(TOKEN.encode()).hexdigest()}
+    config = {"configurable": {"thread_id": f"{OWNER}::{voice.store.record.thread_id}"}}
+    sid = voice.store.record.id
+    state = (await voice.graph.aget_state(config)).values
+    order = next(m for m in state["messages"] if isinstance(m, HumanMessage))
+    await voice.graph.aupdate_state(config, {"messages": [HumanMessage(
+        draft, id=f"voice:{sid}:2:user", additional_kwargs=order.additional_kwargs,
+    )]}, as_node="guardrails")
+    await say(voice, "Tomé 250 mililitros", question, final, ordinal=2)
+    assert len(bodies(voice.requests, "confirm")) == 1
+    voice.planner.assert_not_awaited()
+    voice.rag.assert_not_awaited()
+
+
 async def test_yes_before_the_summary_is_delivered_saves_nothing(voice):
     question = await propose_water(voice)
     await say(voice, "Tomé 250 mililitros", question, "Sí", ordinal=2)

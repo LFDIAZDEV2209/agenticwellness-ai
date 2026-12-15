@@ -164,7 +164,10 @@ async def resolve_turn(
     capture = allow_capture and (
         configurable.get("voice_capture") is True
         or capture_query(report)
-        or has_pending_proposals(previous_state, configurable.get("voice_session_id"))
+        or has_pending_proposals(
+            previous_state, configurable.get("voice_session_id"),
+            configurable.get("user_message_id"),
+        )
         or bool(headache_followup(previous_state.get("messages", []), report))
     )
     if capture:

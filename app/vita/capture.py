@@ -397,9 +397,18 @@ def previous_turn_proposals(
     return list(proposals.values())[-MAX_PENDING:]
 
 
-def has_pending_proposals(state: Mapping[str, Any], session: str | None = None) -> bool:
-    """Propuestas del último turno persistido (para enrutar el «sí» al planificador)."""
+def has_pending_proposals(
+    state: Mapping[str, Any], session: str | None = None, current_id: str | None = None
+) -> bool:
+    """Propuestas del último turno persistido (para enrutar el «sí» al planificador).
+
+    El proveedor puede repetir un turno mientras transcribe («Sí» y enseguida «Sí, confirmo»).
+    `current_id` descarta el borrador de ese mismo turno: no es una respuesta anterior.
+    """
     messages = list(state.get("messages", ()))
+    if current_id:
+        draft = next((i for i, m in enumerate(messages) if m.id == current_id), len(messages))
+        messages = messages[:draft]
     return bool(previous_turn_proposals(messages, len(messages), session=session))
 
 

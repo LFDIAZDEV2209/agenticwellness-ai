@@ -432,7 +432,8 @@ async def completion(
                         current = await base_graph.aget_state(cfg)
                         messages = (current.values or {}).get("messages", [])
                         confirming = has_pending_proposals(
-                            current.values or {}, record.id
+                            current.values or {}, record.id,
+                            cfg["configurable"]["user_message_id"],
                         ) and bare_confirmation(utterance)
                         prior = recent_voice_data(messages, record.id, ordinal)
                         pending = pending_voice_order(messages, record.id, ordinal)
