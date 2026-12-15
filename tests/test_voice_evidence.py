@@ -50,3 +50,22 @@ async def test_correction(monkeypatch):
     assert failed and row["correction"] and row["latency_ms"] >= 500
     assert row["steps"] == [{"gesture": "tap", "result": "changed"}]
     assert b"private" not in data and row["intent"] == "ui"
+
+
+@pytest.mark.asyncio
+async def test_selected_filter_is_recorded_without_a_change_or_failure(monkeypatch):
+    sink = AsyncMock()
+    monkeypatch.setattr(ev, "store", sink)
+    await ev.record_turn(
+        secret="fixture",
+        owner="owner",
+        session="session",
+        ordinal=1,
+        utterance="Ver martes",
+        started=time.perf_counter(),
+        history=[({"action": "tap"}, {"status": "already_selected"})],
+        status="completed",
+    )
+    *_, encoded, failed = sink.await_args.args
+    assert json.loads(encoded)["steps"] == [{"gesture": "tap", "result": "already_selected"}]
+    assert not failed

@@ -492,6 +492,10 @@ async def choose(text, screen, history, *, reply=None, english=False):
 
 def status_reply(history, english):
     status = history[-1][1].get("status")
+    if status == "already_selected":
+        return (
+            "That option was already selected." if english else "Esa opción ya estaba seleccionada."
+        )
     if status == "changed":
         return "The screen changed." if english else "La pantalla cambió."
     if status in ("blocked", "capture_required"):
