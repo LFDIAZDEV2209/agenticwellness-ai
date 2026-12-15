@@ -243,6 +243,7 @@ class Run:
             dict(
                 id=t["id"],
                 answer=t["answer"],
+                backFixture=(c.screen, c.op, c.target) == ("wellness-plan", "back", "Volver"),
                 contactFixture=(c.screen, c.op, c.target)
                 == ("wellness-emergency", "open", "Abrir contacto"),
             )

@@ -57,6 +57,17 @@
         await page.waitForFunction(()=>window.qaPilot?.loop);
         await expect.poll(()=>revision,{timeout:4000}).toBeGreaterThan(0);
 
+        if(task.backFixture){
+          // Montar el historial antes de iniciar el turno evaluado. No contar la preparación.
+          metrics.origin=await page.evaluate(()=>document.querySelector("[data-vita-screen]")?.dataset.vitaScreen);
+          const mounted=await page.evaluate(async()=>{
+            const loop=window.qaPilot.loop;
+            loop.begin("fixture-back");
+            const r=await loop.invoke({action:"observe",value:"wellness-plan"});
+            return r.status==="observed" && r.view?.screen==="wellness-plan";
+          });
+          if(!mounted || metrics.origin!=="home")metrics.fault="historial_no_montado";
+        }
         await page.evaluate(id=>window.qaPilot.loop.begin(id),task.id);
         const screen=()=>page.evaluate(()=>document.querySelector("[data-vita-screen]")?.dataset.vitaScreen);
         await page.waitForFunction(()=>document.querySelector("[data-vita-screen]")?.dataset.vitaScreen);

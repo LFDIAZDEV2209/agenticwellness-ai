@@ -119,6 +119,16 @@ def judge(c, r):
         return "ok" if m.get("scrolled") else "scroll_no_verificado"
     if c.op == "open" and c.target == "Abrir accesos":
         return "ok" if m.get("shortcuts") else "sin_accesos"
+    if (c.screen, c.op, c.target) == ("wellness-plan", "back", "Volver"):
+        if (
+            len(steps) == 1
+            and not m["writes"]
+            and steps[0]["action"] in {"back", "tap"}
+            and steps[0]["before"] == m["initial"] == c.screen
+            and steps[0]["after"] == m["screen"] == m.get("origin") == "home"
+        ):
+            return "ok"
+        return "regreso_no_verificado"
     if (c.screen, c.op, c.target) == ("wellness-emergency", "open", "Abrir contacto"):
         if (
             len(steps) == 1
