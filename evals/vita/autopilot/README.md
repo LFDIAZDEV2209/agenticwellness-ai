@@ -165,3 +165,33 @@ y amplía comprobaciones en BD. Los resultados históricos se mantienen sin reca
 En A hubo 157/160 aciertos de módulos, 18/20 de cifras y 12/20 de medicamentos.
 Por idioma hubo 93/100 en español y 94/100 en inglés. Las voces son sintéticas.
 La dificultad de los medicamentos requiere otra muestra antes de extrapolar a usuarios.
+
+## A con vocabulario de sesión
+
+Desde el worktree de AI, con Node 24 o superior y el commit de Antares ya descargado,
+ejecuta la misma muestra de 200 audios con el vocabulario de sesión del candidato.
+
+```powershell
+& ../../ai-service/.venv/Scripts/python.exe -m evals.vita.autopilot.keyterms --app 22f93478 --out ../../.ai/operations/vita-a-vocabulario
+```
+
+El arnés extrae `sessionVocabulary` del commit local y sustituye las llamadas a datos
+por un usuario sintético con permiso de lectura. Fija una lista única para cada idioma
+antes de transcribir. Incluye los diez nombres del banco como tratamientos activos y
+dos términos adicionales. Esta condición mide un catálogo conocido. No mide la
+detección de medicamentos fuera de catálogo. La prueba usa el parámetro `keyterms`
+de Scribe v2 por HTTP. El paso del vocabulario al SDK de conversación se verifica
+aparte con Vitest. El [contrato de ElevenLabs](https://elevenlabs.io/docs/api-reference/speech-to-text/convert)
+indica un recargo del 20 % para este vocabulario.
+
+| Métrica | Control | Antares 22f93478 con 27 términos por idioma |
+|---|---:|---:|
+| Aciertos de palabra clave | 187/200 | 197/200 |
+| Medicamentos | 12/20 | 20/20 |
+| Módulos | 157/160 | 158/160 |
+| Cifras | 18/20 | 19/20 |
+| WER | 5,27 % | 2,31 % |
+| USD por duración | 0,023527 | 0,028232 |
+
+Se cotejaron texto, idioma, voz, velocidad, ruido y duración de cada par.
+No hubo pérdidas de palabras clave respecto al control. Quedaron los IDs 4, 162 y 187.

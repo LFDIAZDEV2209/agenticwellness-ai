@@ -224,3 +224,38 @@ def test_same_hash_reuses_result(tmp_path, monkeypatch):
     assert not rerun.main()
     rerun.save(path / "result.json", dict(passed=True))
     assert rerun.main()
+
+
+@pytest.mark.asyncio
+async def test_keyterms_sent_once_per_language(tmp_path, monkeypatch):
+    import httpx
+
+    from evals.vita.autopilot import asr
+
+    terms = {"es": ["nutrición", "Vita"], "en": ["nutrition", "Vita"]}
+    requests = []
+
+    async def respond(self, path, *, data, files):
+        assert data["keyterms"] == terms[data["language_code"]]
+        requests.append(data["language_code"])
+        return httpx.Response(200, json={"text": "Vita"})
+
+    def synth(rows):
+        for row in rows:
+            row["seconds"] = 2
+            yield b"audio"
+
+    monkeypatch.setattr(asr, "command", lambda *args: "test")
+    monkeypatch.setattr(asr, "synth", synth)
+    monkeypatch.setattr(
+        asr,
+        "dotenv_values",
+        lambda *_: dict(
+            ELEVENLABS_BASE_URL="https://api.elevenlabs.io", ELEVENLABS_API_KEY="synthetic"
+        ),
+    )
+    monkeypatch.setattr(httpx.AsyncClient, "post", respond)
+    _, metrics = await asr.run(tmp_path / "audio", keyterms=terms)
+    assert Counter(requests) == {"es": 100, "en": 100}
+    assert metrics["usd"] == pytest.approx(400 * 0.20 * 1.20 / 3600)
+    assert not metrics["passed"]
