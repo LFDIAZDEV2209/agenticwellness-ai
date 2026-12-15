@@ -6,6 +6,7 @@ import hmac
 import json
 import logging
 import re
+from contextlib import suppress
 from typing import Literal
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -86,9 +87,35 @@ def tool_chunk(secret, session, prefix, step, args):
     }
 
 
+def _device_result(content) -> dict:
+    """Resultado del dispositivo. Un texto de error del SDK equivale a un paso interrumpido."""
+    payload = content
+    with suppress(ValueError, RecursionError, TypeError):
+        payload = json.loads(content)
+        if isinstance(payload, str):
+            payload = json.loads(payload)
+    return payload if isinstance(payload, dict) else {"status": "interrupted"}
+
+
+def chain_shape(messages) -> str:
+    """Forma del historial rechazado para diagnóstico. Nunca contenido, nombres ni argumentos."""
+    codes = []
+    for message in messages[latest_user_index(messages) + 1 :][:8]:
+        text = "t" if (message.content or "").strip() else ""
+        linked = "i" if message.tool_call_id else ""
+        codes.append(f"{message.role[0]}{text}{len(message.tool_calls) or ''}{linked}")
+    return "-".join(codes)
+
+
 def chain(messages, binding=None):
     """El texto de la herramienta se trata como datos. Nunca forma parte del mensaje del titular."""
-    tail = messages[latest_user_index(messages) + 1 :]
+    # El proveedor puede devolver el acuse hablado («Un momento.») como mensaje aparte. No ordena
+    # nada: cada paso sigue ligado por su identificador firmado.
+    tail = [
+        message
+        for message in messages[latest_user_index(messages) + 1 :]
+        if message.role != "assistant" or message.tool_calls
+    ]
     if not tail or len(tail) % 2 or len(tail) > 2 * (MAX_STEPS + 1):
         raise ValueError("invalid_ui_history")
     history = []
@@ -109,11 +136,11 @@ def chain(messages, binding=None):
             raise ValueError("invalid_ui_call")
         try:
             args = json.loads(fn["arguments"])
-            payload = json.loads(result.content or "")
         except (ValueError, RecursionError):
             raise ValueError("invalid_ui_json") from None
-        if not isinstance(args, dict) or not isinstance(payload, dict):
+        if not isinstance(args, dict):
             raise ValueError("invalid_ui_payload")
+        payload = _device_result(result.content)
         if binding and not hmac.compare_digest(
             identity(*binding, index // 2, args).encode(), result.tool_call_id.encode()
         ):
