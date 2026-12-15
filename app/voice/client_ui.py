@@ -469,7 +469,7 @@ async def choose(text, screen, history, *, reply=None, english=False):
         if history:
             if _review_request(text):
                 return _open_sos(history, view)
-            resolved = resume(history, view)
+            resolved = resume(history, view, text=text)
             if resolved is not NotImplemented:
                 return resolved
         result = prepare_execution(await plan_order(text, screen, history))
