@@ -266,7 +266,7 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
         content=json.dumps(
             {
                 "orden": text,
-                "pantalla": screen if isinstance(screen, str) else "",
+                "pantalla": screen if isinstance(screen, str) else screen.get("screen",""),
                 "vista_no_confiable": control_view(projected),
                 "gestos": [a["action"] for a, _ in history][-15:],
             },
@@ -293,7 +293,7 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
     for step in decision["steps"]:
         if "ref" in step:
             step["ref"] = nodes[int(step["ref"][1:]) - 1]["ref"]
-    fallback = result.screen if isinstance(result, SemanticOrder) else screen
+    fallback = result.screen if isinstance(result, SemanticOrder) else view.get("screen","")
     decision["screen"] = next((t for k, t in decision["plan"] if k == "navigate"), fallback)
     decision["goal"] = next((step["goal"] for step in decision["steps"] if "goal" in step), "")
     if history and not decision["choice"] and decision["intent"] == "clarify" and view.get("next"):

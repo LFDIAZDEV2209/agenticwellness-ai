@@ -1,6 +1,34 @@
 """Contexto de una intervención hablada fragmentada por endpointing/tool calls."""
 
+import re
+
+from langchain_core.messages import HumanMessage
+
+from app.safety.provider_privacy import redact_text
+from app.safety.vita_delivery import protected_input_reason
 from app.voice.language import latest_user_index
+
+_PRIVATE = re.compile(
+    r"\b(?:contrase[nñ]a|clave|c[oó]digo|token|pin|otp|password|passcode|secret|card|tarjeta|"
+    r"verificaci[oó]n|verification|\d{4,})\b",
+    re.I,
+)
+
+
+def recent_voice_data(messages: list, session_id: str, ordinal: int) -> str:
+    """Solo fragmentos del titular en el hilo autorizado y la misma sesión de voz."""
+    ids = {f"voice:{session_id}:{i}:user" for i in range(max(1, ordinal - 2), ordinal)}
+    parts = []
+    for message in reversed(messages):
+        if not ids:
+            break
+        if not isinstance(message, HumanMessage) or message.id not in ids:
+            continue
+        ids.remove(message.id)
+        text = message.content
+        if isinstance(text, str) and not _PRIVATE.search(text) and not protected_input_reason(text):
+            parts.insert(0, redact_text(text)[:160])
+    return "\n".join(parts)
 
 
 def compose_voice_input(messages) -> str:
