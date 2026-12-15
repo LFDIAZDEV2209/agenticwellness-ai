@@ -11,17 +11,25 @@ from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from app.api.routes import vita_voice
 from app.core.config import get_settings
 from app.vita import runtime
-from app.vita.capture import bare_confirmation
+from app.vita.capture import (
+    OTHER_CALL_POLICY,
+    PENDING_ARTIFACT,
+    bare_confirmation,
+    has_pending_proposals,
+    other_call_proposal,
+    previous_turn_proposals,
+)
 from app.vita.pilot import PilotPlan
 from app.voice import client_ui
+from app.voice.context import sign_context
 from app.voice.order import Operation, Sequence
 from tests.test_vita_capture import OWNER, TOKEN, _expires, backend, bodies  # noqa: F401
-from tests.test_vita_voice import RecordingFakeModel, body, post, rig  # noqa: F401
+from tests.test_vita_voice import SECRET, RecordingFakeModel, body, post, rig  # noqa: F401
 
 UI = [{"type": "function", "function": {"name": "vita_ui"}}]
 MEAL = {"name": "record_meal", "id": "meal",
@@ -322,3 +330,79 @@ def test_bare_confirmation_is_stricter_than_the_rule(text, expected):
 def test_a_capture_is_never_a_destination():
     result = PilotPlan(steps=[{"type": "navigate", "target": "record_meal"}])
     assert [(s.type, s.target) for s in result.steps] == [("capture", "record_meal")]
+
+
+def new_call(voice):
+    """Otra llamada del mismo titular: mismo hilo y otra sesión firmada."""
+    record = voice.store.record
+    record.id = "22222222-2222-2222-2222-222222222222"
+    voice.store.receipts.clear()
+    voice.headers = {**voice.headers, "X-Vita-Session": sign_context(
+        record.id, int(record.expires_at.timestamp()), SECRET)}
+
+
+@pytest.mark.parametrize(
+    "language,text",
+    [("es", "Sí, confirmo"), ("es", "Hola"), ("en", "Yes, save it"), ("en", "Hello")],
+)
+async def test_new_call_does_not_resume_the_previous_proposal(voice, language, text):
+    await propose_water(voice)
+    new_call(voice)
+    voice.store.record.language = language
+    voice.pilot = {**voice.pilot, "ready": sha256(TOKEN.encode()).hexdigest()}
+    voice.bound.reset_mock()
+    voice.agent.responses = [AIMessage(content="¿En qué te ayudo?")]
+    plan(voice, ("answer", ""))
+    await say(voice, text)
+    offered = {name for call in voice.bound.call_args_list for name in call.args[0]}
+    assert "confirm_capture" not in offered
+    assert not bodies(voice.requests, "confirm")
+
+
+@pytest.mark.parametrize(
+    "before,now,kept",
+    [("a", "a", 1), ("a", "b", 0), ("a", None, 0), (None, "a", 0), (None, None, 1)],
+)
+def test_a_proposal_belongs_to_its_call(before, now, kept):
+    def person(session):
+        extra = {"voice_session_id": session} if session else {}
+        return HumanMessage(content="x", additional_kwargs=extra)
+
+    proposal = ToolMessage(
+        content="{}", tool_call_id="w", name="record_water",
+        artifact={"kind": PENDING_ARTIFACT,
+                  "proposals": [{"turn_id": "t", "expires_at": _expires()}]},
+    )
+    history = [person(before), proposal]
+    assert len(previous_turn_proposals([*history, person(now)], 2)) == kept
+    assert has_pending_proposals({"messages": history}, now) is bool(kept)
+    assert other_call_proposal([*history, person(now)], now) is not bool(kept)
+
+
+async def test_new_call_tells_the_model_to_drop_the_previous_question(voice):
+    await propose_water(voice)
+    assert OTHER_CALL_POLICY not in str(voice.agent.prompts)
+    new_call(voice)
+    plan(voice, ("answer", ""))
+    voice.agent.responses = [AIMessage(content="Hola, ¿en qué te ayudo?")]
+    await say(voice, "Hola, cuéntame algo")
+    assert OTHER_CALL_POLICY in str(voice.agent.prompts[-1])
+
+
+@pytest.mark.parametrize(
+    "language,text,code,reply",
+    [
+        ("es", "Tomé 250 mililitros", "VITA_CAPTURE_ENROLLMENT_UNAVAILABLE", "No guardé nada"),
+        ("en", "I drank 250 milliliters", "VITA_CAPTURE_ENROLLMENT_UNAVAILABLE",
+         "Nothing was saved"),
+        ("es", "Tomé 250 mililitros", "", "No guardé nada"),
+    ],
+)
+async def test_rejected_proposal_never_asks_to_confirm(voice, language, text, code, reply):
+    voice.store.record.language = language
+    voice.back["propose"] = AsyncMock(return_value=httpx.Response(404, json={"detail": code}))
+    voice.agent.responses = [AIMessage(content="¿Confirmas que registre 250 ml de agua?")]
+    plan(voice, ("record_water", "250"))
+    spoken = await say(voice, text)
+    assert reply in spoken and "onfirm" not in spoken
+    assert not published(voice) and not voice.agent.prompts

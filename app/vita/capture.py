@@ -64,6 +64,11 @@ CHANNEL_SOURCES: Mapping[Channel, str] = {
     "whatsapp": "vita_whatsapp",
 }
 PENDING_ARTIFACT = "vita_capture_pending"
+OTHER_CALL_POLICY = (
+    "Esta es una llamada nueva. Las confirmaciones que Vita pidió en conversaciones anteriores "
+    "ya no se pueden responder aquí: no las retomes ni afirmes si ese dato se guardó. "
+    "Atiende solo lo que la persona diga en esta llamada."
+)
 MAX_PENDING = 3
 MAX_TURN_ID = 256  # `VitaCaptureRules.IsTurnId`
 
@@ -329,19 +334,48 @@ def pending_artifact(proposals: Sequence[Mapping[str, Any]]) -> dict[str, Any] |
     return {"kind": PENDING_ARTIFACT, "proposals": list(proposals)} if proposals else None
 
 
+def _call_of(message: BaseMessage | None) -> str | None:
+    """Llamada de voz del turno; None en chat y WhatsApp."""
+    return message.additional_kwargs.get("voice_session_id") if message is not None else None
+
+
+def other_call_proposal(messages: Sequence[BaseMessage], session: str | None) -> bool:
+    """El hilo, común a voz y chat, conserva una propuesta de otra conversación."""
+    call = session
+    for message in messages:
+        if isinstance(message, HumanMessage):
+            call = _call_of(message)
+        elif call != session and isinstance(message, ToolMessage):
+            artifact = message.artifact
+            if isinstance(artifact, dict) and artifact.get("kind") == PENDING_ARTIFACT:
+                return True
+    return False
+
+
 def previous_turn_proposals(
-    messages: Sequence[BaseMessage], turn_start_index: int, now: datetime | None = None
+    messages: Sequence[BaseMessage],
+    turn_start_index: int,
+    now: datetime | None = None,
+    *,
+    session: str | None = None,
 ) -> list[dict[str, Any]]:
     """Propuestas vigentes emitidas en el turno inmediatamente anterior.
 
     Solo el turno anterior: un «sí» varios turnos después no confirma algo que el
     paciente ya no tiene delante. Las propuestas del turno actual tampoco cuentan,
-    así el modelo no puede proponer y confirmar sin respuesta del paciente.
+    así el modelo no puede proponer y confirmar sin respuesta del paciente. Tampoco
+    cuentan las de otra llamada o canal, aunque compartan hilo y sigan vigentes: un «sí»
+    responde a lo que se oyó en esta llamada. `session` solo hace falta sin turno actual.
     """
     now = now or datetime.now(UTC)
     prior = list(messages[: max(turn_start_index, 0)])
     starts = [index for index, message in enumerate(prior) if isinstance(message, HumanMessage)]
     if not starts:
+        return []
+    current = messages[turn_start_index] if 0 <= turn_start_index < len(messages) else None
+    if isinstance(current, HumanMessage):
+        session = _call_of(current)
+    if _call_of(prior[starts[-1]]) != session:
         return []
     proposals: dict[str, dict[str, Any]] = {}
     for message in prior[starts[-1] + 1 :]:
@@ -363,10 +397,10 @@ def previous_turn_proposals(
     return list(proposals.values())[-MAX_PENDING:]
 
 
-def has_pending_proposals(state: Mapping[str, Any]) -> bool:
+def has_pending_proposals(state: Mapping[str, Any], session: str | None = None) -> bool:
     """Propuestas del último turno persistido (para enrutar el «sí» al planificador)."""
     messages = list(state.get("messages", ()))
-    return bool(previous_turn_proposals(messages, len(messages)))
+    return bool(previous_turn_proposals(messages, len(messages), session=session))
 
 
 def headache_followup(messages, text):
