@@ -54,7 +54,9 @@ class Operation(BaseModel):
             ]
         },
     )
-    value: str = Field(description="Dato pedido o cadena vacía. Sin explicaciones.")
+    value: str = Field(
+        default_factory=str, description="Solo el dato necesario. Omite si no aplica."
+    )
 
     @field_validator("op")
     @classmethod

@@ -151,6 +151,12 @@ def test_strict_catalog():
     schema = Sequence.model_json_schema()
     assert schema["additionalProperties"] is False
     assert schema["$defs"]["Operation"]["additionalProperties"] is False
+    assert schema["$defs"]["Operation"]["required"] == ["op"]
+    assert Sequence.model_validate({"steps": [{"op": "contact_view"}]}).expand().screen == (
+        "wellness-emergency"
+    )
+    with pytest.raises(ValidationError):
+        Operation.model_validate({"op": "contact_view", "ref": "inventada"})
     with pytest.raises(ValidationError):
         Operation(op="Abrir menú", value="")
 
