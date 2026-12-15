@@ -100,8 +100,57 @@ treinta y cinco kilos" → type, value "treinta y cinco". Miligramos → select 
 6. Decir qué toca a continuación → Ver siguiente paso. Racha → Ver adherencia. Explicar
 un indicador → Ver ese indicador. Abrir fecha o composición de un plato → Abrir detalle.
 Ejercicio anterior → Ver anterior, no Volver. Silenciar por franja → Guardar horario.
+7. Al leer o explicar contenido de una sección, usa tap en su indicador, no navegues
+fuera. Identifica la acción principal y evita cadenas de gestos innecesarias.
+- Leer mi ficha → Ver perfil. Pregunta por meta → Ver objetivo. Ritmo → Ver ritmo.
+- Consultar composición de comida o fecha del calendario → Abrir detalle. Ver ingredientes
+de una foto existente no es abrir la cámara. Sustituir plato → Guardar plato.
+- Durante entrenamiento el cronómetro y la rutina usan Pausa y Continuar.
+- Idioma en preferencias → tap Guardar idioma. Minimizar → Ver menos.
+- Comentar, seguir, votar, compartir una publicación o bloquear un perfil son acciones
+independientes con confirmación: un solo tap sobre la acción correspondiente, nunca type
+ni stop. Compartir un post no es compartir un documento. Nunca actúes por el post.
+- Omití una dosis → record_medication_dose skipped. Snooze, posponer o recordar más tarde
+→ snooze_dose con minutos, nunca taken. En borrador copia literalmente el número hablado.
+- Desayuno es des aunque siga otra orden. «Wait, make it ...» corrige el valor, no
+agregues stop al plan. Para una sola intención emite exactamente un paso.
 Rutas (alias ES/EN, destinos permitidos):
 """ + "\n".join(f"{route} = {', '.join(names)}" for route, names in VITA_DESTINATIONS.items())
+
+# Solo códigos de producto. No se aceptan etiquetas libres en los identificadores.
+BLOCK_CODES = frozenset(
+    {
+        "location",
+        "camera",
+        "diagnosis",
+        "prescription",
+        "phone",
+        "edit_contact",
+        "share_location",
+        "permissions",
+        "export",
+        "avatar",
+        "whatsapp",
+        "share_document",
+        "attach",
+        "moderation",
+        "microphone",
+        "appointment",
+        "reschedule",
+        "cancel_appointment",
+        "pair",
+        "recovery",
+        "activation",
+        "signup",
+        "questionnaire",
+        "consent",
+        "delete_account",
+        "delete_data",
+        "logout",
+        "password",
+        "payment",
+    }
+)
 
 # Solo nombres de capacidades de producto. Ningún texto privado del nodo bloqueado.
 RESTRICTIONS = frozenset(
