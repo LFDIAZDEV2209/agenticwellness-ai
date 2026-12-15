@@ -244,6 +244,16 @@ def _pending_order(screen: str | dict, history: list) -> str:
     return ""
 
 
+def _sequence_hint(text: str) -> dict[str, str]:
+    """Desambiguar el enlace temporal sin modificar el texto ni los valores dictados."""
+    if re.search(r"\bprimero\b.*\by de ahi a\b", normalize(text)):
+        return {
+            "conector": "En navegación, «y de ahí a» equivale a «y luego ir a». "
+            "Conserva el orden de ambas rutas."
+        }
+    return {}
+
+
 async def plan_order(text: str, screen: str | dict, history: list) -> dict:
     """Interfaz común de voz y evaluación. Propaga errores del proveedor y del contrato."""
     pending = _pending_order(screen, history)
@@ -259,7 +269,9 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
         }
     view = history[-1][1].get("view", {}) if history else {}
     if (
-        not pending and not history and isinstance(screen, dict)
+        not pending
+        and not history
+        and isinstance(screen, dict)
         and isinstance(screen.get("contextDataOnly"), str)
     ):
         view = {"contextDataOnly": screen["contextDataOnly"]}
@@ -291,6 +303,7 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
         content=json.dumps(
             {
                 "orden": {"solicitud": pending, "aclaración": text} if pending else text,
+                **(_sequence_hint(text) if semantic and not pending else {}),
                 "pantalla": screen if isinstance(screen, str) else screen.get("screen", ""),
                 "vista_no_confiable": control_view(projected),
                 "gestos": [a["action"] for a, _ in history][-15:],

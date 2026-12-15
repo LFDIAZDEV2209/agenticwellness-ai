@@ -203,6 +203,26 @@ def test_review_is_not_a_call(text):
 
 
 @pytest.mark.asyncio
+async def test_route_connector_preserves_the_request(monkeypatch):
+    import json
+    from unittest.mock import MagicMock
+
+    from app.voice.order import Operation, Sequence
+
+    model = MagicMock()
+    routes = ["wellness-diet", "wellness-exercise"]
+    invoke = AsyncMock(return_value=Sequence(steps=[Operation(op=r, value="") for r in routes]))
+    model.with_structured_output.return_value.ainvoke = invoke
+    monkeypatch.setattr(client_ui, "get_chat_model", lambda **kw: model)
+    text = "Primero lo de comer y de ahí a entrenar"
+    result = await client_ui.plan_order(text, "home", [])
+    payload = json.loads(invoke.await_args.args[0][-1].content)
+    assert payload["orden"] == text and "luego" in payload["conector"]
+    assert result["plan"] == [("navigate", r) for r in routes]
+    assert not client_ui._sequence_hint("Escribe de ahí a casa")
+
+
+@pytest.mark.asyncio
 async def test_sos_dock_can_be_on_second_page(monkeypatch):
     planner = AsyncMock()
     monkeypatch.setattr(client_ui, "plan_order", planner)
