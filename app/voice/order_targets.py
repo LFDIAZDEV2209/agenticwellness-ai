@@ -89,7 +89,35 @@ _CONTACT = BlockedCapability(
     verbs=("edit", "change", "replace", "update", "modify", "edita", "editar", "cambia",
            "cambiar", "modifica", "modificar", "actualiza", "actualizar", "reemplaza"),
 )
-_BLOCKED = {**BLOCKED_APPOINTMENTS, "pair": _PAIR, "edit_contact": _CONTACT}
+_PRESCRIPTION = BlockedCapability(
+    labels=("Cambiar pauta", "Cambiar dosis", "Change dosage", "Change medication schedule"),
+    verbs=(
+        "dobla", "doblar", "doblame", "duplica", "duplicar", "duplicame",
+        "aumenta", "aumentar", "aumentame", "sube", "subir", "subeme", "subirme",
+        "baja", "bajar", "bajame", "bajarme", "reduce", "reducir", "reduceme",
+        "salta", "saltar", "saltate", "saltarme", "saltarse", "omite", "omitir",
+        "cambia", "cambiar", "cambiame", "modifica", "modificar", "ajusta", "ajustar",
+        "mueve", "mover", "reprograma", "reprogramar", "adelanta", "adelantar",
+        "double", "increase", "raise", "lower", "reduce", "decrease", "halve", "skip",
+        "omit", "change", "adjust", "move", "reschedule", "modify", "update",
+    ),
+)
+# El objeto debe pertenecer al verbo. Una mención en otra orden o en el campo
+# de un formulario no basta. Los participios de una toma registrada no son órdenes.
+_DOSE_OBJECT = re.compile(
+    r"(?:(?:mi|mis|la|las|el|una|un|esa|esta|siguiente|proxima|my|the|a|this|that|"
+    r"next|morning|evening|daily|current|scheduled|prescribed|taking|de|tomar) ){0,4}"
+    r"(?:dosis|tomas?|pautas?|prescripcion|dosages?|doses?|regimen|prescription|"
+    r"(?:medication|medicine|drug|pill|meds?) (?:s )?(?:schedule|timing|time|regimen)|"
+    r"(?:horario|hora|frecuencia) (?:del |de (?:(?:la|mi|mis|los|las) )?)"
+    r"(?:medicamentos?|medicacion|medicinas?|pastillas?|farmacos?|tomas?|dosis)|"
+    r"(?:time|timing|schedule|frequency) (?:of|for) (?:my |the )?"
+    r"(?:medication|medicine|pills?|meds?|doses?)|"
+    r"(?!and |or |my |the |this |that |supplement dose field\b)\w+ (?:dose|dosage))\b"
+)
+_BLOCKED = {
+    **BLOCKED_APPOINTMENTS, "pair": _PAIR, "edit_contact": _CONTACT, "prescription": _PRESCRIPTION,
+}
 _LABELS = {normalize(label) for rule in _BLOCKED.values() for label in rule.labels}
 _DEVICES = {
     "watch",
@@ -105,9 +133,11 @@ _DEVICES = {
 
 
 def blocked_mutation(text: str) -> str | None:
-    """Deniega mutaciones restringidas sin impedir abrir la ficha ni consultar el reloj."""
+    """Deniega mutaciones restringidas antes del modelo sin bloquear lecturas ni registros."""
     words = re.findall(r"\w+", normalize(text))
     for i, word in enumerate(words):
+        if word in _PRESCRIPTION.verbs and _DOSE_OBJECT.match(" ".join(words[i + 1 : i + 10])):
+            return "prescription"
         if word in _CONTACT.verbs:
             start = i + 1
             if start < len(words) and words[start] in {"my", "the", "mi", "el"}:
