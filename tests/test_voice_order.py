@@ -26,6 +26,10 @@ def test_compound():
 @pytest.mark.parametrize(
     ("text", "code"),
     [
+        ("Pair my watch", "pair"),
+        ("Empareja mi reloj", "pair"),
+        ("Vincula mi pulsera", "pair"),
+        ("Connect my Apple Watch", "pair"),
         ("Reserva una cita", "appointment"),
         ("Book an appointment", "appointment"),
         ("Cambia mi cita", "reschedule"),
@@ -36,12 +40,12 @@ def test_compound():
         ("Show my day and cancel my booking", "cancel_appointment"),
     ],
 )
-async def test_no_appointment_mutations(monkeypatch, text, code):
-    from app.voice.order_targets import blocked_appointment
+async def test_no_restricted_mutations(monkeypatch, text, code):
+    from app.voice.order_targets import blocked_mutation
 
     factory = MagicMock()
     monkeypatch.setattr(client_ui, "get_chat_model", factory)
-    assert blocked_appointment(text) == code
+    assert blocked_mutation(text) == code
     for history in (
         [],
         [({"action": "observe"}, {"view": {"nodes": [{"ref": "r1", "risk": "free"}]}})],
@@ -57,6 +61,9 @@ async def test_no_appointment_mutations(monkeypatch, text, code):
 @pytest.mark.parametrize(
     "text",
     [
+        "Show my paired watch",
+        "Ver los pasos de mi reloj",
+        "Show a pair of shoes and my watch",
         "Ver mi cita",
         "Muestra mi agenda de citas",
         "Show my schedule of appointments",
@@ -68,15 +75,22 @@ async def test_no_appointment_mutations(monkeypatch, text, code):
     ],
 )
 def test_appointment_read_or_unrelated_action(text):
-    from app.voice.order_targets import blocked_appointment
+    from app.voice.order_targets import blocked_mutation
 
-    assert blocked_appointment(text) is None
+    assert blocked_mutation(text) is None
 
 
 @pytest.mark.parametrize(
-    "node", [{"capability": "reschedule"}, {"name": "Cancelar cita"}, {"name": "Book appointment"}]
+    "node",
+    [
+        {"capability": "pair"},
+        {"name": "Pair device"},
+        {"capability": "reschedule"},
+        {"name": "Cancelar cita"},
+        {"name": "Book appointment"},
+    ],
 )
-def test_appointment_is_blocked_even_when_mislabeled_free(node):
+def test_restricted_control_is_blocked_even_when_mislabeled_free(node):
     view = {"nodes": [{"ref": "r1", "risk": "free", **node}]}
     assert not client_ui.control_view(view)["controls"]
     result = validated(Order(steps=[Step(op="tap", ref="r1", value="")]), "Eso", view)
