@@ -316,6 +316,8 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
 
 async def choose(text, screen, history):
     """Planificador sin herramientas de escritura, con salida estructurada y refs observadas."""
+    if history and blocked_appointment(text):
+        return None
     view = {}
     if history:
         result = history[-1][1]

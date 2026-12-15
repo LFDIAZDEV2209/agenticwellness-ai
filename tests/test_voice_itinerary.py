@@ -90,12 +90,33 @@ async def test_navigate_page_and_stop_without_second_model_request(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "change", [{"risk": "blocked"}, {"risk": "capture"}, {"disabled": True}, {"ref": ""}]
+    "change",
+    [
+        {"risk": "blocked"},
+        {"risk": "capture"},
+        {"disabled": True},
+        {"ref": ""},
+        {"capability": "appointment"},
+        {"capability": "reschedule"},
+        {"capability": "cancel_appointment"},
+    ],
 )
 def test_no_execution_on_invalid_reference(change):
     history = [(first_observation(meal_order()), {"status": "observed"})]
     node = {"ref": "ref", "name": "Historial", "risk": "free", **change}
     assert resume(history, {"screen": "wellness-diet", "nodes": [node]}) is None
+
+
+@pytest.mark.asyncio
+async def test_signed_itinerary_cannot_override_appointment_policy(monkeypatch):
+    planner = AsyncMock()
+    monkeypatch.setattr(client_ui, "plan_order", planner)
+    view = {"screen": "wellness-diet", "nodes": [{"ref": "a", "name": "Historial", "risk": "free"}]}
+    history = [
+        (first_observation(meal_order()), {"status": "observed", "remaining": 12, "view": view})
+    ]
+    assert await client_ui.choose("Cancel my appointment", "home", history) is None
+    planner.assert_not_awaited()
 
 
 def test_no_execution_on_wrong_screen_ambiguous_control_or_typed_capture():

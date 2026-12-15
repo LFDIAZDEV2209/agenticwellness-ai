@@ -1,7 +1,7 @@
 """Reanuda objetivos desde los argumentos firmados, nunca desde el texto del dispositivo."""
 
 from app.voice.order import ROUTES
-from app.voice.order_targets import TARGETS
+from app.voice.order_targets import TARGETS, restricted_control
 
 
 def first_observation(decision: dict) -> dict | None:
@@ -76,7 +76,8 @@ def resume(history: list, view: dict):
     if node.get("risk") == "sos":
         return NotImplemented
     if (
-        node.get("disabled")
+        restricted_control(node)
+        or node.get("disabled")
         or node.get("risk") not in {"free", "confirm"}
         or not isinstance(ref, str)
         or not 0 < len(ref) <= 48
