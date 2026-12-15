@@ -1,10 +1,20 @@
 """Una decisión semántica por orden. No ejecuta ni firma propuestas clínicas."""
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+import re
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from app.tools.vita import VITA_READ_TOOL_NAMES
 from app.vita.actions import VITA_DESTINATIONS
+from app.vita.capture import (
+    MeasurementArguments,
+    PrnArguments,
+    ProtocolStepArguments,
+    SymptomArguments,
+    WaterArguments,
+)
 from app.vita.pilot import TARGETS, PilotPlan
+from app.vita.routing import normalize
 from app.voice.order_targets import BLOCKED_APPOINTMENTS, restricted_control
 from app.voice.order_targets import TARGETS as UI
 
@@ -83,6 +93,33 @@ class Sequence(BaseModel):
             else:
                 goals.append(Goal(op=item.op, goal="", value=item.value))
         return SemanticOrder(screen=screen, steps=goals)
+
+
+_REPEAT_WATER = re.compile(
+    r"(?:(?:uh|um|maybe|please|eh|por favor)\s+)*"
+    r"(?:(?:log|record|add|track) (?:the )?(?:same (?:amount of )?water as yesterday"
+    r"|water (?:like|as) yesterday)|(?:de agua )?(?:apunta|registra|anota|agrega) "
+    r"(?:el agua de ayer|la misma (?:cantidad de )?agua (?:que|de) ayer|lo de ayer de agua)"
+    r"|de agua (?:apunta|registra|anota) lo de ayer)"
+)
+_WATER_DATA = re.compile(
+    r"(?:ayer|yesterday|ayer\s*/\s*yesterday)\s*:\s*"
+    r"(?:agua|water|agua\s*/\s*water)\s*:?\s*([0-9]{1,4})\s*ml"
+)
+
+
+def resolve_water_reference(order: Sequence, text: str, context: object) -> Sequence:
+    """Resuelve solo una cantidad referida. El contexto nunca aporta una orden."""
+    if len(order.steps) != 1 or order.steps[0].op not in ("record_water", "clarify"):
+        return order
+    if not _REPEAT_WATER.fullmatch(" ".join(re.findall(r"\w+", normalize(text)))):
+        return order
+    data = _WATER_DATA.fullmatch(normalize(context.strip())) if isinstance(context, str) else None
+    try:
+        water = WaterArguments.model_validate({"amount_ml": int(data[1])} if data else {})
+    except ValidationError:
+        return Sequence(steps=[Operation(op="clarify", value="value")])
+    return Sequence(steps=[Operation(op="record_water", value=str(water.amount_ml))])
 
 
 class Step(BaseModel):
@@ -263,22 +300,134 @@ RESTRICTIONS = frozenset(
 )
 
 
-def slots(op: str, value: str) -> dict:
+def _measurement(text: str) -> dict:
+    """Solo una magnitud inequívoca, sin convertir unidades ni mezclar lecturas."""
+    words = normalize(text)
+    pulse = re.search(r"\b(?:pulso|frecuencia cardiaca|pulse|heart rate|bpm|lpm)\b", words)
+    weight = re.search(r"\b(?:peso|weight|weigh|weighed)\b", words)
+    kilos = re.search(r"(?<![a-z])(?:kilos?|kilogramos?|kilograms?|kgs?)\b", words)
+    if re.search(r"[%°/]|\b(?:libras?|pounds?|lbs?|mmhg|saturacion|pressure|presion)\b", words):
+        return {}
+    if pulse and not (weight or kilos):
+        return {"metric_code": "heart_rate", "unit_code": "bpm"}
+    if weight and kilos and not pulse:
+        return {"metric_code": "weight", "unit_code": "kg"}
+    return {}
+
+
+def slots(op: str, value: str, text: str = "") -> dict:
+    words = normalize(text)
+    if op == "complete_protocol_step":
+        steps = {
+            "diet": "dieta|nutricion|diet|nutrition",
+            "vitals": "signos vitales|vitales|vitals|vital signs",
+            "chest": "cofre|chest",
+        }
+        found = [k for k, pattern in steps.items() if re.search(rf"\b({pattern})\b", words)]
+        return {"step": found[0]} if len(found) == 1 else {}
+    if op == "record_symptom":
+        levels = {
+            "mild": "leve|mild",
+            "moderate": "moderad[oa]|moderate",
+            "severe": "intens[oa]|sever[oa]|severe",
+        }
+        found = [k for k, pattern in levels.items() if re.search(rf"\b({pattern})\b", words)]
+        if len(found) == 1 and value.strip() and value in text and len(value) <= 200:
+            return {"symptom": value, "severity": found[0]}
+        return {}
+    if op == "record_prn_dose":
+        if not value.strip() or value not in text or len(value) > 150:
+            return {}
+        label = re.escape(normalize(value))
+        if re.search(
+            rf"\b(?:(?:a demanda|prn) {label}|{label} (?:a demanda|prn|as needed))\b", words
+        ):
+            return {"name": value}
+        return {}
+    if op == "snooze_dose":
+        delays = {
+            "15": r"(?:15|quince|fifteen)\s*(?:minutos|minutes|min)",
+            "30": r"(?:30|treinta|thirty)\s*(?:minutos|minutes|min)"
+            r"|media hor(?:a|ita)|half an hour",
+            "60": r"(?:60|sesenta|sixty)\s*(?:minutos|minutes|min)"
+            r"|(?:una|1) hora|(?<!half )(?:an|one|1) hour",
+        }
+        found = [k for k, pattern in delays.items() if re.search(rf"\b({pattern})\b", words)]
+        return {"snooze_minutes": int(found[0])} if len(found) == 1 else {}
     if not value:
         return {}
-    if op == "record_medication_dose" and value in ("taken", "skipped"):
-        return {"status": value}
+    if op == "record_medication_dose" and value in ("taken", "skipped", "omitted"):
+        return {"status": "skipped" if value == "omitted" else value}
     if op == "record_meal" and value in ("des", "alm", "mer", "cen"):
         return {"meal_code": value}
     key = {
         "record_water": "amount_ml",
         "record_measurement": "value",
         "record_checkin": "mood_score",
-        "snooze_dose": "snooze_minutes",
     }.get(op)
     if key and value.replace(".", "", 1).isdigit() and len(value) <= 12:
-        return {key: float(value) if "." in value else int(value)}
+        result = {key: float(value) if "." in value else int(value)}
+        if op == "record_measurement":
+            result.update(_measurement(text))
+        return result
     return {}
+
+
+CAPTURE_QUESTIONS = {
+    "record_measurement": (
+        "¿Qué medida, valor y unidad registro?",
+        "What measurement, value and unit?",
+    ),
+    "record_symptom": ("¿Qué síntoma y con qué intensidad?", "Which symptom and how severe?"),
+    "record_prn_dose": (
+        "¿Qué medicamento a demanda tomaste?",
+        "Which as-needed medicine did you take?",
+    ),
+    "snooze_dose": ("¿Lo pospongo 15, 30 o 60 minutos?", "Snooze for 15, 30 or 60 minutes?"),
+    "complete_protocol_step": (
+        "¿Qué paso del protocolo terminaste?",
+        "Which protocol step did you finish?",
+    ),
+}
+
+
+_CAPTURE_SCHEMAS = {
+    "record_measurement": MeasurementArguments,
+    "record_prn_dose": PrnArguments,
+    "complete_protocol_step": ProtocolStepArguments,
+    "record_symptom": SymptomArguments,
+}
+
+
+def prepare_execution(decision: dict) -> dict:
+    """Adapta la intención al contrato antes de proponer. No ejecuta lotes parciales."""
+    tools = dict(decision.get("tools", {}))
+    for kind, op in decision.get("plan", []):
+        if kind != "capture":
+            continue
+        fields = tools.get(op, {})
+        if op == "record_medication_dose" and fields.get("status") == "skipped":
+            tools[op] = {**fields, "status": "omitted"}
+        # La identidad y hora de la dosis se resuelven en el canal autenticado.
+        missing = op == "snooze_dose" and fields.get("snooze_minutes") not in (15, 30, 60)
+        if schema := _CAPTURE_SCHEMAS.get(op):
+            try:
+                schema.model_validate(fields)
+            except ValidationError:
+                missing = True
+        if missing:
+            return dict(
+                intent="clarify",
+                choice=None,
+                plan=[],
+                tools={},
+                steps=[],
+                screen=decision.get("screen", ""),
+                goal="",
+                field=op,
+                question=CAPTURE_QUESTIONS[op][0],
+            )
+    return {**decision, "tools": tools}
 
 
 def validated(order: Order | SemanticOrder, text: str, view: dict) -> dict:
@@ -306,7 +455,7 @@ def validated(order: Order | SemanticOrder, text: str, view: dict) -> dict:
             kind = "navigate" if op in ROUTES else "capture"
             plan.append((kind, op))
             if kind == "capture":
-                tools[op] = slots(op, step.value)
+                tools[op] = slots(op, step.value, text)
             steps.append({"type": kind, "target": op})
             continue
         if isinstance(step, Goal):
