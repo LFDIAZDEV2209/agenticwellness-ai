@@ -153,6 +153,17 @@ def control_view(view: dict) -> dict:
     return result
 
 
+def _wire_view(view: dict) -> dict:
+    """Compacta solo filas ya filtradas. Conserva restricciones, orden y contexto."""
+    projected = control_view(view)
+    controls = projected["controls"]
+    if len(controls) >= 3:
+        fields = ("ref", "role", "risk", "label")
+        projected["columns"] = fields
+        projected["controls"] = [[row[key] for key in fields] for row in controls]
+    return projected
+
+
 SEMANTIC = """
 Clasifica órdenes ES/EN de Agentic Wellness. Responde directamente con el código más específico
 del catálogo cerrado. Salida mínima {"steps":[{"op":"home"}]}. Omite value salvo para
@@ -314,7 +325,7 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
                 "orden": {"solicitud": pending, "aclaración": text} if pending else text,
                 **(_sequence_hint(text) if semantic and not pending else {}),
                 "pantalla": screen if isinstance(screen, str) else screen.get("screen", ""),
-                "vista_no_confiable": control_view(projected),
+                "vista_no_confiable": _wire_view(projected),
                 "gestos": [a["action"] for a, _ in history][-15:],
             },
             ensure_ascii=False,
