@@ -107,7 +107,7 @@ TOOL_SPECS: Mapping[str, ToolSpec] = {
         ToolSpec("record_checkin", max_calls_per_turn=1, deadline_seconds=3.0),
         # Única tool que escribe: una vez por turno y nunca reintentada por la política;
         # el reintento seguro lo hace el paciente con el mismo token/turnId.
-        ToolSpec("confirm_capture", max_calls_per_turn=1, deadline_seconds=3.0, idempotent=False),
+        ToolSpec("confirm_capture", max_calls_per_turn=1, deadline_seconds=5.5, idempotent=False),
     )
 }
 

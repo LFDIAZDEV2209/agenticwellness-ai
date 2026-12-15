@@ -495,18 +495,17 @@ record_checkin = _propose_tool(
 
 
 async def _confirm_one(user_id: str, proposal: dict[str, Any], unusual: bool) -> dict[str, Any]:
-    ok, response = await post_capture(
-        "confirm",
-        user_id,
-        {
-            "token": proposal["token"],
-            "channel": proposal["channel"],
-            "turnId": proposal["turn_id"],
-            "confirmed": True,
-            "confirmedUnusual": unusual and proposal.get("requires_additional_confirmation"),
-        },
-        _CONFIRM_TIMEOUT,
-    )
+    body = {
+        "token": proposal["token"],
+        "channel": proposal["channel"],
+        "turnId": proposal["turn_id"],
+        "confirmed": True,
+        "confirmedUnusual": unusual and proposal.get("requires_additional_confirmation"),
+    }
+    ok, response = await post_capture("confirm", user_id, body, _CONFIRM_TIMEOUT)
+    if not ok and response in _RETRYABLE:
+        # No se sabe si se guardó. La misma propuesta devuelve el mismo recibo, sin duplicar.
+        ok, response = await post_capture("confirm", user_id, body, _CONFIRM_TIMEOUT)
     if ok:
         return {
             "tool": proposal["tool"],

@@ -288,6 +288,72 @@ async def test_spoken_yes_confirms_without_a_decision(voice):
     voice.planner.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    "language,draft,final",
+    [("es", "Sí", "Sí, confirmo"), ("en", "Yes", "Yes, save it")],
+)
+async def test_yes_repeated_by_the_provider_still_confirms_once(
+    voice, language, draft, final
+):
+    """El primer «sí» quedó en el hilo como borrador y el proveedor lo reemplaza."""
+    voice.store.record.language = language
+    question = await propose_water(voice)
+    voice.pilot = {**voice.pilot, "ready": sha256(TOKEN.encode()).hexdigest()}
+    config = {"configurable": {"thread_id": f"{OWNER}::{voice.store.record.thread_id}"}}
+    sid = voice.store.record.id
+    state = (await voice.graph.aget_state(config)).values
+    order = next(m for m in state["messages"] if isinstance(m, HumanMessage))
+    await voice.graph.aupdate_state(config, {"messages": [HumanMessage(
+        draft, id=f"voice:{sid}:2:user", additional_kwargs=order.additional_kwargs,
+    )]}, as_node="guardrails")
+    await say(voice, "Tomé 250 mililitros", question, final, ordinal=2)
+    assert len(bodies(voice.requests, "confirm")) == 1
+    voice.planner.assert_not_awaited()
+    voice.rag.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "language,yes,row,reply",
+    [
+        ("es", "Sí, confirmo", {"status": "recorded", "receipt_id": "r"}, "ya quedó guardado"),
+        ("en", "Yes, save it", {"status": "recorded", "receipt_id": "r"}, "it's saved"),
+        ("es", "Sí, confirmo", {"status": "failed", "code": "tool_timeout"}, "Aún no sé si"),
+        ("en", "Yes, save it", {"status": "failed", "code": "tool_timeout"}, "I can't tell yet"),
+        ("es", "Sí, confirmo", {"status": "failed", "code": "vita_capture_expired"},
+         "No pude guardarlo"),
+    ],
+)
+async def test_reply_after_yes_comes_from_the_receipt(
+    voice, monkeypatch, language, yes, row, reply
+):
+    """Con el recibo en la mano Vita dijo que no podía confirmarlo: el modelo no lo decide."""
+    voice.store.record.language = language
+    question = await propose_water(voice)
+    voice.pilot = {**voice.pilot, "ready": sha256(TOKEN.encode()).hexdigest()}
+    voice.agent.responses = [AIMessage(content="No pude confirmar que se guardó. Repítelo.")]
+    prompts = len(voice.agent.prompts)
+    confirm = AsyncMock(return_value={"tool": "record_water", **row})
+    monkeypatch.setattr("app.tools.vita_capture._confirm_one", confirm)
+    spoken = await say(voice, "Tomé 250 mililitros", question, yes, ordinal=2)
+    confirm.assert_awaited_once()
+    assert reply in spoken and "Repítelo" not in spoken
+    assert len(voice.agent.prompts) == prompts
+
+
+async def test_uncertain_confirmation_is_repeated_with_the_same_proposal(monkeypatch):
+    from app.tools import vita_capture
+
+    sent = AsyncMock(side_effect=[
+        (False, "tool_timeout"), (True, {"receiptId": "r", "entityType": "water"}),
+    ])
+    monkeypatch.setattr(vita_capture, "post_capture", sent)
+    proposal = {"tool": "record_water", "token": TOKEN, "channel": "vita_voice", "turn_id": "t"}
+    outcome = await vita_capture._confirm_one(OWNER, proposal, False)
+    assert (outcome["status"], outcome["receipt_id"]) == ("recorded", "r")
+    first, second = sent.await_args_list
+    assert first == second
+
+
 async def test_yes_before_the_summary_is_delivered_saves_nothing(voice):
     question = await propose_water(voice)
     await say(voice, "Tomé 250 mililitros", question, "Sí", ordinal=2)
