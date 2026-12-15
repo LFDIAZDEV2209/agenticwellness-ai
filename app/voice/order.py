@@ -18,7 +18,7 @@ from app.vita.pilot import TARGETS, PilotPlan
 from app.vita.routing import normalize
 from app.voice.order_targets import BLOCKED_APPOINTMENTS, restricted_control
 from app.voice.order_targets import TARGETS as UI
-from app.voice.route_intent import starts_with_diet_route
+from app.voice.route_intent import opens_progress, starts_with_diet_route
 
 GESTURES = ("tap", "scroll", "swipe", "type", "clear", "select", "toggle", "back", "close", "open")
 ROUTES = tuple(TARGETS["navigate"])
@@ -528,6 +528,16 @@ def validated(order: Order | SemanticOrder, text: str, view: dict) -> dict:
         # Una ruta mal clasificada no debe generar un borrador de comida.
         if op == "record_meal" and not steps and starts_with_diet_route(text):
             op = "wellness-diet"
+        if op == "get_my_progress" and len(order.steps) == 1 and opens_progress(text):
+            op = "wellness-year"
+        if (
+            isinstance(step, Goal)
+            and step.goal in {"weight_input", "glucose_input"}
+            and not step.value
+            and len(order.steps) == 1
+        ):
+            # Quiere registrar y aún no dio la cifra: se pregunta, no se abandona la orden.
+            op = "record_measurement"
         if op not in OPS:
             raise ValueError("unknown_operation")
         if op in READS:

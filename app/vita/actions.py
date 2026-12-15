@@ -122,7 +122,7 @@ VITA_DESTINATIONS = {
     "wellness-notifications": ("notificaciones", "avisos", "notifications"),
     "wellness-goal": ("meta", "objetivo", "goal"),
     "wellness-privacy": ("privacidad", "privacy"),
-    "wellness-year": ("ano", "vista anual", "year"),
+    "wellness-year": ("ano", "vista anual", "year", "progreso", "progress"),
     "prof": ("perfil", "profile"),
     "com": ("comunidad", "community"),
     "medications": ("medicamentos", "medicacion", "medications"),

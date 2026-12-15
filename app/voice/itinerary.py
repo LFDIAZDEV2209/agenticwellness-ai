@@ -9,9 +9,62 @@ from app.voice.order_targets import TARGETS, restricted_control
 _LOCAL = {"plan_back", "minimize_bubble"}
 
 
+# El mismo botón cambia de nombre según el estado guardado y el idioma de la app.
+_NOTICES = {
+    "vita_notices_on": {"Activar avisos de Vita", "Turn on Vita notifications"},
+    "vita_notices_off": {"Desactivar avisos de Vita", "Turn off Vita notifications"},
+}
+_NOTICES_START = {f"wellness-notifications|{goal}": goal for goal in _NOTICES}
+
+
+def _shows(view: dict, names: set[str]) -> bool:
+    return any(
+        isinstance(node, dict) and not node.get("dataOnly") and node.get("name") in names
+        for node in view.get("nodes") or []
+    )
+
+
+def notices_reply(history: list, english: bool) -> str | None:
+    """Qué pasó con los avisos de Vita. El permiso final siempre lo da la persona."""
+    goal = _NOTICES_START.get(history[0][0].get("value"))
+    args, result = history[-1]
+    status = result.get("status")
+    if not goal or status not in ("observed", "changed"):
+        return None
+    turning_on = goal == "vita_notices_on"
+    if args.get("action") == "tap":
+        if turning_on:
+            return (
+                "Almost there. Tap Allow notifications to finish."
+                if english
+                else "Ya casi. Toca «Permitir avisos» para terminar."
+            )
+        return (
+            "I tapped turn off. Check on screen that it's off."
+            if english
+            else "Toqué desactivar. Mira en la pantalla que haya quedado apagado."
+        )
+    other = _NOTICES["vita_notices_off" if turning_on else "vita_notices_on"]
+    if _shows(result.get("view") or {}, other):
+        if english:
+            return f"Vita notifications are already {'on' if turning_on else 'off'}."
+        return f"Los avisos de Vita ya están {'activados' if turning_on else 'apagados'}."
+    return (
+        "I couldn't find that switch. Look for Vita notifications on this screen."
+        if english
+        else "No encontré ese botón. Búscalo en esta pantalla, en «Vita me puede escribir»."
+    )
+
+
 def _matches(goal: str, node: dict) -> bool:
     target = TARGETS[goal]
     name = node.get("name")
+    if goal in _NOTICES:
+        return (
+            name in _NOTICES[goal]
+            and node.get("role") == "button"
+            and node.get("risk") == "confirm"
+        )
     if goal in {"read_notifications", "mark_read"}:
         return (
             name == target.label
@@ -163,6 +216,16 @@ def resume(history: list, view: dict, *, text: str = ""):
     if not nodes:
         if inbox:
             return None
+        if goals[index] in _NOTICES:
+            if len(goals) != 1 or any(_shows(view, names) for names in _NOTICES.values()):
+                # Ya está como se pidió, o el botón no se puede usar.
+                return None
+            offset = view.get("next")
+            if type(offset) is int and history[-1][0].get("offset", 0) < offset <= 4096:
+                return {"action": "observe", "offset": offset}
+            # La preferencia se consulta al abrir la pantalla: puede faltar en la primera vista.
+            waits = sum(args["action"] == "observe" and "offset" not in args for args, _ in history)
+            return {"action": "observe"} if waits < 3 else None
         if seek_first:
             if len(history) != 1 or view.get("next"):
                 return None
