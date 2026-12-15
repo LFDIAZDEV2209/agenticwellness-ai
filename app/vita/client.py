@@ -21,6 +21,7 @@ from app.vita.contracts import (
     DocumentTicket,
     MedicationsRecord,
     NextStepData,
+    NoticesRecord,
     NutritionArguments,
     NutritionRecord,
     ProfileRecord,
@@ -41,6 +42,7 @@ _RECORD_MODELS = {
     "nutrition": NutritionRecord,
     "assessments": AssessmentsRecord,
     "documents": DocumentsRecord,
+    "notices": NoticesRecord,
 }
 _LARGE_RECORDS = {"nutrition", "assessments"}
 _RECORD_UNAVAILABLE = RecordReadResult(

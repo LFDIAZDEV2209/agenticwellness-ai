@@ -33,7 +33,7 @@ from app.vita.client import VitaAccessError, read_catalog
 from app.vita.locking import ThreadBusyError
 from app.vita.pilot import pilot_context, pilot_exchange, voice_steps
 from app.vita.runtime import resolve_turn
-from app.voice import client_ui, evidence, supplements
+from app.voice import client_ui, evidence, spoken_reads, supplements
 from app.voice.context import verify_context
 from app.voice.delivery import VoiceSentenceEmitter, voice_turn_has_results
 from app.voice.input import compose_voice_input, pending_voice_order, recent_voice_data
@@ -442,9 +442,17 @@ async def completion(
                         if pending:
                             screen_data["pendingOrder"] = pending
             # Un sí a la propuesta vigente no es una orden nueva: no hay nada que planificar.
-            args = None if confirming else await client_ui.choose(
+            eaten = None if ui_history or confirming else spoken_reads.eaten_question(utterance)
+            args = None if confirming or eaten else await client_ui.choose(
                 utterance, screen_data, ui_history, reply=reply, english=lang == "en",
             )
+            if eaten:
+                await voice_store.check_current(admission)
+                reply["text"] = await spoken_reads.eaten_reply(eaten, record.user_id, lang == "en")
+            elif args == client_ui.READ_NOTICES and not ui_history:
+                await voice_store.check_current(admission)
+                if notices := await spoken_reads.notices_summary(record.user_id, lang == "en"):
+                    args, reply["text"] = None, notices
             if args:
                 await voice_store.check_current(admission)
                 response = await deliver(admission, args)

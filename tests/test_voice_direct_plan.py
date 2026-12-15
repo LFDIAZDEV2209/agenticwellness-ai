@@ -392,9 +392,10 @@ async def test_new_call_tells_the_model_to_drop_the_previous_question(voice):
 @pytest.mark.parametrize(
     "language,text,code,reply",
     [
-        ("es", "Tomé 250 mililitros", "VITA_CAPTURE_ENROLLMENT_UNAVAILABLE", "No guardé nada"),
+        ("es", "Tomé 250 mililitros", "VITA_CAPTURE_ENROLLMENT_UNAVAILABLE",
+         "No pude guardarlo porque aún no tienes un programa activo"),
         ("en", "I drank 250 milliliters", "VITA_CAPTURE_ENROLLMENT_UNAVAILABLE",
-         "Nothing was saved"),
+         "I couldn't save it because you don't have an active program yet"),
         ("es", "Tomé 250 mililitros", "", "No guardé nada"),
     ],
 )
