@@ -49,6 +49,43 @@ def first_observation(decision: dict) -> dict | None:
     return {"action": "observe", "value": destination + "|" + ",".join(ids)}
 
 
+def _seek_scroll(history: list, view: dict) -> dict | None:
+    """Avanza únicamente sobre un panel observado que progresa en la misma pantalla."""
+    if len(history) > 5 or history[-1][1].get("remaining", 0) < 2:
+        return None
+    previous = -1
+    for _, result in history:
+        page = result.get("view")
+        if (
+            not isinstance(page, dict)
+            or page.get("screen") != view.get("screen")
+            or not isinstance(page.get("nodes"), list)
+        ):
+            return None
+        scrolls = [
+            n for n in page["nodes"] if isinstance(n, dict) and n.get("role") == "scroll"
+        ]
+        if len(scrolls) != 1:
+            return None
+        position = scrolls[0].get("position")
+        if type(position) is not int or position <= previous:
+            return None
+        previous = position
+    node = scrolls[0]
+    ref = node.get("ref")
+    if (
+        node.get("risk") != "free"
+        or node.get("dataOnly")
+        or node.get("disabled")
+        or restricted_control(node)
+        or not isinstance(ref, str)
+        or not 0 < len(ref) <= 48
+        or sum(isinstance(n, dict) and n.get("ref") == ref for n in view["nodes"]) != 1
+    ):
+        return None
+    return {"action": "scroll", "ref": ref, "value": "down"}
+
+
 def resume(history: list, view: dict):
     """None detiene el turno. NotImplemented solicita resolver contra la vista actual."""
     initial = history[0][0]
@@ -66,13 +103,19 @@ def resume(history: list, view: dict):
         or (not local and any(key not in TARGETS or TARGETS[key].screen != screen for key in goals))
     ):
         return None
+    seek_week = goals == ["vitals_week"]
+    seek_first = goals == ["protocol_detail"]
     index = 0
     for args, result in history:
         if args["action"] == "observe":
             if result.get("status") != "observed":
                 return None
             continue
-        if result.get("status") != "changed" or args["action"] != TARGETS[goals[index]].action:
+        if result.get("status") != "changed":
+            return None
+        if (seek_week or seek_first) and args["action"] == "scroll" and args.get("value") == "down":
+            continue
+        if args["action"] != TARGETS[goals[index]].action:
             return None
         index += 1
         if index == len(goals):
@@ -84,6 +127,12 @@ def resume(history: list, view: dict):
         if isinstance(node, dict) and not node.get("dataOnly") and _matches(goals[index], node)
     ]
     if not nodes:
+        if seek_first:
+            if len(history) != 1 or view.get("next"):
+                return None
+            return _seek_scroll(history, view)
+        if seek_week and history[-1][0].get("offset", 0) == 0 and not view.get("next"):
+            return _seek_scroll(history, view)
         offset = view.get("next")
         if type(offset) is int and history[-1][0].get("offset", 0) < offset <= 4096:
             return {"action": "observe", "offset": offset}
@@ -94,6 +143,14 @@ def resume(history: list, view: dict):
     if len(nodes) != 1:
         return None
     node = nodes[0]
+    if seek_week and (node.get("role") != "tab" or node.get("risk") != "free"):
+        return None
+    if seek_first and (
+        node.get("role") != "button"
+        or node.get("risk") != "free"
+        or node.get("expanded") != "false"
+    ):
+        return None
     if target.action == "toggle" and node.get("checked") in (True, "true"):
         return None
     ref = node.get("ref")
