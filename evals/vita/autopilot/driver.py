@@ -297,6 +297,19 @@ class Run:
         if data["id"] != self.active:
             raise HTTPException(409)
         r = self.row
+        if op == "planRead":
+            from app.vita.contracts import ContextEnvelope
+            from app.voice.plan_read import describe_plan, focused_scope
+
+            chain = [*self.history, (data["action"], data["result"])]
+            scope = focused_scope(chain)
+            if scope and r.get("matched_ref") and self.case.op == "read":
+                envelope = ContextEnvelope.model_validate(self.api("context", scope=scope))
+                spoken = describe_plan(scope, envelope, self.case.id.startswith("en-"))
+                # El valor se contrasta en memoria. No guardar datos del plan en el informe.
+                if spoken and envelope.resource_version and envelope.local_date:
+                    r["plan_read_scope"] = scope
+            return {}
         if op == "plan":
             if not self.order.strip():
                 r["failure"] = "asr_vacio"

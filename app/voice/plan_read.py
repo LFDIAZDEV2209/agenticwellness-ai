@@ -3,6 +3,7 @@
 from typing import Literal
 
 from app.vita.client import read_context
+from app.vita.contracts import ContextEnvelope
 from app.voice.itinerary import resume
 from app.voice.order_targets import TARGETS
 
@@ -55,7 +56,11 @@ def focused_scope(history: list) -> PlanScope | None:
 
 
 async def plan_reply(scope: PlanScope, user_id: str, english: bool) -> str:
-    result = await read_context(scope, user_id)
+    answer = describe_plan(scope, await read_context(scope, user_id), english)
+    return answer or ("I could not verify your plan." if english else "No pude verificar tu plan.")
+
+
+def describe_plan(scope: PlanScope, result: ContextEnvelope, english: bool) -> str | None:
     data = result.data if result.status == "ok" else None
     if isinstance(data, dict) and scope == "plan_goal" and set(data) == {"goal"}:
         goal = data["goal"]
@@ -77,4 +82,4 @@ async def plan_reply(scope: PlanScope, user_id: str, english: bool) -> str:
                 if english
                 else f"Hoy tu ritmo es {a} y desde mañana será {b}."
             )
-    return "I could not verify your plan." if english else "No pude verificar tu plan."
+    return None

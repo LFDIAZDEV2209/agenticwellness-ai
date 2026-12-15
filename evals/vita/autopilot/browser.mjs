@@ -198,6 +198,8 @@
                 await page.waitForTimeout(350);
                 metrics.effect=await effect.evaluate(read=>read());
               }
+              if(["goal","pace"].includes(metrics.effect) && cmd.action==="tap" && result.status==="changed")
+                await requestQA("planRead",{id:task.id,action:cmd,result});
               await effect.dispose();
             }
             metrics.actions.push({action:cmd.action,status:result.status,before,after:await screen()});

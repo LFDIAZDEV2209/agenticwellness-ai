@@ -17,6 +17,18 @@ def sample(case_id, effect):
     )
 
 
+@pytest.mark.parametrize(("case_id", "effect"), [("es-44", "goal"), ("en-47", "pace")])
+def test_plan_read_requires_matching_api_scope(case_id, effect):
+    case, row = sample(case_id, effect)
+    row["backend"] = ["GET context 200"]
+    row["plan_read_scope"] = "day"
+    assert judge(case, row) == "lectura_no_verificada"
+    row["plan_read_scope"] = "plan_" + effect
+    assert judge(case, row) == "ok"
+    row["browser"]["effect"] = None
+    assert judge(case, row) == "foco_no_verificado"
+
+
 @pytest.mark.parametrize(("case_id", "answer"), [("es-104", "sí"), ("en-104", "yes")])
 def test_profile_language_requires_confirmation_and_actual_switch(case_id, answer):
     case, row = sample(case_id, None)
