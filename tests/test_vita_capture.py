@@ -1008,6 +1008,85 @@ async def test_prn_confirmed_in_next_turn_only(backend):
     assert confirmation["token"] == TOKEN
 
 
+@pytest.mark.parametrize(
+    ("text", "language", "label"),
+    [
+        ("Tomé mi pastilla de Metformina", "es", "Metformina"),
+        ("Tomé mi pastilla de Metfornina", "es", "Metformina"),
+        ("Tomé mi pastilla de Met formina", "es", "Metformina"),
+        ("I took my dose of Metphormina", "en", "Metformina"),
+        ("Tomé mi pastilla de Metfornina", "es", None),
+    ],
+)
+async def test_voice_named_dose_requires_confirmation(backend, text, language, label):
+    from langchain_core.tools import tool
+
+    requests, setup = backend
+    scheduled = "2026-12-12T09:00:00Z"
+    dose = dict(doseId=OWNER, scheduledAt=scheduled, status="pending", occurredAt=None)
+    treatment = dict(
+        id=OWNER,
+        name="Metformina",
+        productType="medication",
+        dosage=1,
+        unit="mg",
+        route="oral",
+        timeZone="UTC",
+        times=["09:00"],
+        startDate="2026-01-01",
+        endDate=None,
+        doses=[dose],
+    )
+
+    @tool("get_my_medications")
+    def read() -> str:
+        """Tratamientos sintéticos del titular."""
+        items = [treatment] if label else [treatment, {**treatment, "name": "Metformino"}]
+        return json.dumps(
+            dict(
+                status="ok",
+                data=dict(asOf=scheduled, timeZone="UTC", localDate="2026-12-12", treatments=items),
+            )
+        )
+
+    async def propose(request):
+        body = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json=dict(
+                token=TOKEN, expiresAt=_expires(), requiresAdditionalConfirmation=False, data=body
+            ),
+        )
+
+    setup["propose"] = propose
+    graph = build_graph(
+        model=RecordingFakeModel(responses=[AIMessage(content="Sin datos")]),
+        tools=[read, TOOLS_BY_NAME["record_medication_dose"]],
+        checkpointer=MemorySaver(),
+        final_after_tools=True,
+    )
+    state = await graph.ainvoke(
+        {"input": text},
+        config=config(
+            "voice",
+            voice_user_text=text,
+            user_message_id="voice:s1:3:user",
+            vita_safety=True,
+            language=language,
+        ),
+    )
+    assert not bodies(requests, "confirm")
+    if label:
+        [body] = bodies(requests, "propose")
+        assert body["doseId"] == OWNER and body["status"] == "taken"
+        assert has_pending_proposals(state)
+        assert label in state["messages"][-1].content
+        assert "?" in state["messages"][-1].content
+    else:
+        assert not bodies(requests, "propose")
+        assert not has_pending_proposals(state)
+
+
 async def test_voice_snooze_reads_then_proposes_before_final_answer(backend):
     from langchain_core.tools import tool
 
