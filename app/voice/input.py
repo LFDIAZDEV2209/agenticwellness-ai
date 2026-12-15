@@ -32,7 +32,14 @@ def recent_voice_data(messages: list, session_id: str, ordinal: int) -> str:
 
 
 def pending_voice_order(messages: list, session_id: str, ordinal: int) -> str:
-    """Solo la pareja consecutiva de titular y aclaración emitida por el servidor."""
+    """Solo la pareja consecutiva de titular y aclaración emitida por el servidor.
+
+    El proveedor puede repetir el turno actual («75 kilos») tras un intento interrumpido
+    que ya dejó su mensaje y sus tools en el hilo. Ese borrador no es un turno anterior.
+    """
+    current = f"voice:{session_id}:{ordinal}:user"
+    draft = next((i for i, m in enumerate(messages) if m.id == current), len(messages))
+    messages = messages[:draft]
     if ordinal < 2 or len(messages) < 2:
         return ""
     user, bot = messages[-2:]
