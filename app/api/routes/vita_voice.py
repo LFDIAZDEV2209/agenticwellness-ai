@@ -28,10 +28,11 @@ from app.observability.turn_trace import (
     persist_turn,
 )
 from app.safety.vita_delivery import classify_output, fallback_text, fingerprint, safety_reason
-from app.vita.capture import bare_confirmation, has_pending_proposals
+from app.vita.capture import bare_confirmation, has_pending_proposals, previous_turn_proposals
 from app.vita.client import VitaAccessError, read_catalog
 from app.vita.locking import ThreadBusyError
 from app.vita.pilot import pilot_context, pilot_exchange, voice_steps
+from app.vita.portions import revise_meal
 from app.vita.runtime import resolve_turn
 from app.voice import client_ui, evidence, supplements
 from app.voice.context import verify_context
@@ -397,6 +398,25 @@ async def completion(
                         confirming = has_pending_proposals(
                             current.values or {}, record.id
                         ) and bare_confirmation(utterance)
+                        revised = revise_meal(
+                            previous_turn_proposals(messages, len(messages), session=record.id),
+                            utterance,
+                        )
+                        if revised:
+                            # Corrige la comida que acaba de oír. Vuelve a proponer, sin guardar.
+                            confirming = True
+                            code, foods = revised
+                            named = [{"name": food["name"]} for food in foods]
+                            reply["capture"] = True
+                            reply["plan"] = {
+                                "steps": [{"type": "capture", "target": "record_meal"}],
+                                "capture": True,
+                                "only_navigate": False,
+                                "direct": {
+                                    "name": "record_meal",
+                                    "args": {"meal_code": code, "foods": named},
+                                },
+                            }
                         prior = recent_voice_data(messages, record.id, ordinal)
                         pending = pending_voice_order(messages, record.id, ordinal)
                         await voice_store.check_current(admission)
@@ -404,7 +424,8 @@ async def completion(
                         screen_data = {"screen": planner_screen, "contextDataOnly": prior}
                         if pending:
                             screen_data["pendingOrder"] = pending
-            # Un sí a la propuesta vigente no es una orden nueva: no hay nada que planificar.
+            # Un sí o una corrección a la propuesta vigente no es una orden nueva: no hay nada
+            # que planificar.
             args = None if confirming else await client_ui.choose(
                 utterance, screen_data, ui_history, reply=reply, english=lang == "en",
             )

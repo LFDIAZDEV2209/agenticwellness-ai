@@ -46,9 +46,21 @@ _OTHER = re.compile(
 )
 
 
+# «Registra mi desayuno», «anota que comí…». La orden no añade ninguna otra intención.
+_COMMAND = re.compile(
+    _LEAD + r"(?:(?:please|por favor|quiero|puedes|i want to|can you) )?"
+    r"(?:registr(?:a|ar|o)|anot(?:a|ar)|apunt(?:a|ar)|guard(?:a|ar)|log|record|add|save)(?:me)? "
+)
+_NAMED = re.compile(
+    r"(?:(?:mi|el|la|un|una|my|the|a) )?(?:" + "|".join(
+        f"(?P<{k}>{v})" for k, v in _MOMENTS.items()
+    ) + r")(?:(?::| (?:de hoy|today)\b:?| (?:de|con|fue|of|with|was)\b)? (?P<food>.+))?"
+)
+
+
 class MealReport(NamedTuple):
     meal_code: str
-    food: bool
+    food: str
 
 
 def mentions_eating(text: str) -> bool:
@@ -58,9 +70,26 @@ def mentions_eating(text: str) -> bool:
 
 def meal_report(text: str) -> MealReport | None:
     spoken = normalize(text).strip().rstrip(".!")
-    if len(spoken) > 160 or re.search(r"[^\w\s,']", spoken):
+    if len(spoken) > 160 or re.search(r"[^\w\s,:']", spoken):
         return None
-    spoken = " ".join(spoken.replace(",", " ").split())
+    spoken = " ".join(re.sub(r"\s*([,:])\s*", r"\1 ", spoken).split())
+    spoken = re.sub(r"[ ,]*\b(?:por favor|please)$", "", spoken)
+    if command := _COMMAND.match(spoken):
+        order = re.sub(r"^(?:que|that)[ :]+", "", spoken[command.end() :])
+        if named := _NAMED.fullmatch(order):
+            food = (named["food"] or "").strip()
+            if _OTHER.search(food):
+                return None
+            return MealReport(next(k for k in _MOMENTS if named[k]), food)
+        spoken = order
+    had = re.fullmatch(_LEAD + r"i (?:just )?had (.+)", re.sub(r"^vita, ", "", spoken))
+    if had and len(list(_WHEN.finditer(had[1]))) == 1:
+        # «I had» solo habla de comida si nombra cuál.
+        spoken = f"i ate {had[1]}"
+    if not _EATEN.match(spoken):
+        # «Vita, hoy, comí…»: solo sobran las comas anteriores al verbo.
+        lead = re.match(r"(?:\w+, )*", spoken)
+        spoken = lead[0].replace(",", "") + spoken[lead.end() :]
     match = _REPORT.fullmatch(spoken)
     if not match or (match["food"] and not match["food"].startswith(" ")):
         return None
@@ -75,7 +104,8 @@ def meal_report(text: str) -> MealReport | None:
             return None
         code = named
         food = (food[: moments[0].start()] + food[moments[0].end() :]).strip()
-    return MealReport(code, not _VAGUE.fullmatch(food))
+    food = food.strip(" ,:")
+    return MealReport(code, "" if _VAGUE.fullmatch(food) else food)
 
 
 def meal_moment(text: str) -> str:

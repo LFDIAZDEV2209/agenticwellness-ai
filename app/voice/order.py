@@ -380,6 +380,7 @@ CAPTURE_QUESTIONS = {
         "¿Fue desayuno, almuerzo, merienda o cena?",
         "Was it breakfast, lunch, a snack or dinner?",
     ),
+    "record_meal_items": ("¿Qué comiste?", "What did you eat?"),
     "record_meal_food": (
         "¿Qué comiste y en qué comida fue?",
         "What did you eat, and for which meal?",
@@ -477,7 +478,7 @@ def execution_plan(decision: dict, text: str) -> dict | None:
     if len(captures) == 1 and len(plan) == len(steps) and not _NOT_PLAIN.search(normalize(text)):
         op = captures[0]
         args = decision["tools"].get(op, {})
-        if op in _CAPTURE_SCHEMAS or op == "snooze_dose":
+        if op in _CAPTURE_SCHEMAS or op == "snooze_dose" or args.get("foods"):
             # prepare_execution ya comprobó que el esquema esté completo.
             direct = {"name": op, "args": args}
     return {"steps": plan, "capture": bool(captures), "only_navigate": not captures

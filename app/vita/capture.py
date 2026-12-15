@@ -105,9 +105,25 @@ class PrnArguments(CaptureArguments):
     name: str = Field(min_length=1, max_length=150)
 
 
-class FoodPortion(CaptureArguments):
-    name: str = Field(min_length=1, max_length=100)
+class FoodMention(CaptureArguments):
+    """Alimento que nombró la persona. Es todo lo que el modelo puede aportar."""
+
+    name: str = Field(min_length=1, max_length=100, description="Palabras de la persona.")
+    grams: int | None = Field(
+        default=None,
+        strict=True,
+        ge=1,
+        le=5000,
+        description="Solo si la persona dijo gramos. Si no, omítelos: el servidor los estima.",
+    )
+
+
+class FoodPortion(FoodMention):
+    """Porción que el servidor resolvió, con lo estimado distinguido de lo dicho."""
+
     grams: int = Field(strict=True, ge=1, le=5000)
+    estimated: bool = False
+    key: str | None = Field(default=None, max_length=100)
 
 
 class MealArguments(CaptureArguments):
