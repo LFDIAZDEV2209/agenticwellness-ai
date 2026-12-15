@@ -106,7 +106,12 @@ class CompletionRequest(BaseModel):
         index = latest_user_index(self.messages)
         if index < 0 or not (self.messages[index].content or "").strip():
             raise ValueError("last_user_message_required")
-        if self.messages[-1].role != "user" and not valid_language_followup(self.messages):
+        if (
+            self.messages[-1].role != "user"
+            and not valid_language_followup(self.messages)
+            and not client_ui.advertised(self.tools)
+        ):
+            # Con vita_ui declarada se valida dentro del turno: un 422 cuelga la llamada.
             client_ui.chain(self.messages)
         if sum(len(m.content or "") for m in self.messages) > 64_000:
             raise ValueError("history_limit")
@@ -141,6 +146,35 @@ def require_voice_service(authorization: str | None = Header(default=None)) -> N
     expected = f"Bearer {settings.vita_voice_service_key}"
     if not authorization or not hmac.compare_digest(authorization, expected):
         raise HTTPException(status_code=401, detail="voice_service_auth_required")
+
+
+def _retry_text(language: str) -> str:
+    return (
+        "That got cut off and I couldn't finish it. Could you say it again?"
+        if language == "en"
+        else "Se cortó y no pude terminarlo. ¿Me lo repites?"
+    )
+
+
+def _recoverable(exc: Exception) -> bool:
+    """Fallos pasajeros de una sesión vigente. Una revocación sigue cerrando sin hablar."""
+    return isinstance(exc, (TimeoutError, ThreadBusyError)) or (
+        getattr(exc, "status", None) == 503 or getattr(exc, "status_code", None) == 503
+    )
+
+
+def _spoken_retry(response_id: str, language: str) -> StreamingResponse:
+    """Cierra el turno con voz. El silencio se oye como una llamada caída."""
+
+    async def speak():
+        yield _chunk(response_id, _retry_text(language))
+        yield _chunk(response_id, done=True)
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(
+        speak(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
 
 
 def _chunk(response_id: str, content: str | None = None, *, done=False) -> str:
@@ -190,7 +224,7 @@ async def completion(
         switch = language_switch(payload.messages, payload.tools, record.language)
         planner_screen = None
         ui_history = []
-        ui_return = payload.messages[-1].role == "tool" and not valid_language_followup(
+        ui_return = payload.messages[-1].role != "user" and not valid_language_followup(
             payload.messages
         )
         eligible = (
@@ -206,7 +240,16 @@ async def completion(
             try:
                 ui_history = client_ui.chain(payload.messages, ui_binding)
             except ValueError as exc:
-                raise HTTPException(status_code=409, detail="vita_ui_binding") from exc
+                # El proveedor reintenta un rechazo y después cuelga. No se ejecuta nada: se pide
+                # la orden otra vez.
+                logger.warning(
+                    "vita_ui_return_invalid code=%s shape=%s",
+                    str(exc), client_ui.chain_shape(payload.messages),
+                )
+                return _spoken_retry(
+                    f"voice:{record.id}:{ordinal}:retry",
+                    conversation_language(payload.messages, record.language),
+                )
         if eligible and not switch and (ui_return or payload.messages[-1].role == "user"):
             screen = await pilot_context(record.user_id, record.id)
             if screen and not screen.get("ready") and len(ui_history) <= client_ui.MAX_STEPS:
@@ -308,7 +351,14 @@ async def completion(
         except (VoiceContextError, HTTPException, TimeoutError, ThreadBusyError) as exc:
             if str(exc) != "voice_turn_obsolete":
                 _log_failure("planner", exc)
-                yield 'data: {"error":{"code":"voice_turn_interrupted"}}\n\n'
+                if _recoverable(exc):
+                    yield _chunk(
+                        admission.response_message_id,
+                        _retry_text(conversation_language(payload.messages, record.language)),
+                    )
+                    yield _chunk(admission.response_message_id, done=True)
+                else:
+                    yield 'data: {"error":{"code":"voice_turn_interrupted"}}\n\n'
             yield "data: [DONE]\n\n"
 
     return StreamingResponse(
@@ -686,7 +736,12 @@ async def _deliver_turn(
             else:
                 failure = error_code(exc)
                 _log_failure("generate", exc)
-                yield 'data: {"error":{"code":"voice_turn_interrupted"}}\n\n'
+                if _recoverable(exc) and not text_chars:
+                    yield _chunk(admission.response_message_id, _retry_text(request.language))
+                    yield _chunk(admission.response_message_id, done=True)
+                    yield "data: [DONE]\n\n"
+                else:
+                    yield 'data: {"error":{"code":"voice_turn_interrupted"}}\n\n'
         except asyncio.CancelledError:
             failure = "cancelled"
             raise

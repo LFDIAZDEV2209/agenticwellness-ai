@@ -575,7 +575,11 @@ async def test_vita_ui_elevenlabs_stream_and_tool_result_share_one_turn(rig):
         ])
         saved = call["id"]
         call["id"] = request["messages"][-1]["tool_call_id"] = "forged"
-        assert (await post(rig, request)).status_code == 409
+        forged = await post(rig, request)
+        # Un retorno que no es nuestro no se ejecuta ni cuelga la llamada.
+        assert forged.status_code == 200 and "¿Me lo repites?" in forged.text
+        assert '"tool_calls"' not in forged.text
+        rig.resolver.assert_not_awaited()
         call["id"] = request["messages"][-1]["tool_call_id"] = saved
     final = await post(rig, request)
     assert final.status_code == 200
@@ -585,6 +589,103 @@ async def test_vita_ui_elevenlabs_stream_and_tool_result_share_one_turn(rig):
     assert len(rig.store.receipts) == 1
     assert rig.store.receipts[1].status == "completed"
     assert not rig.model.prompts
+
+
+@pytest.fixture
+def ui_call(rig):
+    """Primer paso de pantalla emitido por el servidor, listo para que el proveedor lo devuelva."""
+    settings = get_settings()
+    rig.store.record.version_id = "fixture"
+    rig.monkeypatch.setattr(settings, "vita_elevenlabs_version_id", "fixture")
+    rig.monkeypatch.setattr(settings, "vita_pilot_enabled", True)
+    rig.monkeypatch.setattr(
+        vita_voice, "pilot_context", AsyncMock(return_value={"screen": "home", "revision": 1})
+    )
+    rig.monkeypatch.setattr(
+        vita_voice.client_ui, "choose", AsyncMock(side_effect=[{"action": "observe"}, None])
+    )
+
+    async def start(language="es"):
+        rig.store.record.language = language
+        request = body(
+            "Open history" if language == "en" else "Abre Historial",
+            tools=[{"type": "function", "function": {"name": "vita_ui"}}],
+        )
+        first = await post(rig, request)
+        call = next(
+            json.loads(line[6:])["choices"][0]["delta"]["tool_calls"][0]
+            for line in first.text.splitlines()
+            if '"tool_calls":' in line
+        )
+        return request, call
+
+    return start
+
+
+OBSERVED = json.dumps(
+    {"status": "observed", "remaining": 14, "view": {"screen": "home", "nodes": []}}
+)
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+@pytest.mark.parametrize(
+    "content",
+    [
+        OBSERVED,
+        json.dumps(OBSERVED),
+        "Client tool vita_ui failed: timeout",
+        "",
+    ],
+)
+@pytest.mark.parametrize("split", [False, True])
+async def test_ui_return_never_drops_the_call(rig, ui_call, language, content, split):
+    """El acuse hablado puede volver aparte y el SDK puede devolver un error en texto."""
+    request, call = await ui_call(language)
+    ack = {"role": "assistant", "content": "One moment." if language == "en" else "Un momento."}
+    tail = [{"role": "assistant", "content": None if split else ack["content"],
+             "tool_calls": [call]},
+            {"role": "tool", "content": content, "tool_call_id": call["id"]}]
+    request["messages"].extend([ack, *tail] if split else tail)
+    final = await post(rig, request)
+    assert final.status_code == 200
+    assert ("I stopped." if language == "en" else "Me detuve.") in final.text
+    assert "failed: timeout" not in final.text
+    assert vita_voice.client_ui.choose.await_count == 2
+    assert rig.store.receipts[1].status == "completed"
+
+
+@pytest.mark.parametrize(
+    "language,reply", [("es", "¿Me lo repites?"), ("en", "Could you say it again?")]
+)
+async def test_invalid_ui_return_asks_again_and_logs_only_its_shape(
+    rig, ui_call, caplog, language, reply
+):
+    request, call = await ui_call(language)
+    request["messages"].extend([
+        {"role": "assistant", "content": "dato privado", "tool_calls": [call, call]},
+        {"role": "tool", "content": OBSERVED, "tool_call_id": call["id"]},
+    ])
+    with caplog.at_level("WARNING"):
+        response = await post(rig, request)
+    assert response.status_code == 200 and reply in response.text
+    assert response.text.rstrip().endswith("data: [DONE]")
+    assert "code=invalid_ui_pair shape=at2-tti" in caplog.text
+    assert "dato privado" not in caplog.text and call["id"] not in caplog.text
+    rig.resolver.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "language,reply", [("es", "¿Me lo repites?"), ("en", "Could you say it again?")]
+)
+async def test_transient_failure_before_speaking_is_audible(rig, ui_call, language, reply):
+    from app.vita.locking import ThreadBusyError
+
+    rig.history.before_turn_locked.side_effect = ThreadBusyError("vita_thread_busy")
+    rig.store.record.language = language
+    response = await post(rig, body("Hello" if language == "en" else "Hola"))
+    assert response.status_code == 200 and reply in response.text
+    assert "voice_turn_interrupted" not in response.text
+    assert response.text.rstrip().endswith("data: [DONE]")
 
 
 @pytest.mark.parametrize(
