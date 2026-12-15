@@ -1,0 +1,15 @@
+{
+  "es-10": "El martes puede ser del plan o de ejercicio.",
+  "en-10": "El martes puede ser del plan o de ejercicio.",
+  "es-13": "Primer paso sin especificar protocolo o guía.",
+  "en-13": "Primer paso sin especificar protocolo o guía.",
+  "es-30": "Filtro temporal sin indicar qué serie consultar.",
+  "en-30": "Filtro temporal sin indicar qué serie consultar.",
+  "es-31": "Falta el campo para introducir el número.",
+  "en-31": "Falta el campo para introducir el número.",
+  "es-52": "Falta la actividad completada.",
+  "en-52": "Falta la actividad completada.",
+  "es-92": "No identifica si es un aviso o un mensaje.",
+  "en-92": "No identifica si es un aviso o un mensaje.",
+  "es-55": "No se identifica qué actividad guiar."
+}
