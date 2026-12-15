@@ -1,5 +1,18 @@
 # Runtime Vita — implementación local
 
+## Modelo de voz en el despliegue de dev
+
+Según D0015, `deploy-ai.yml` usa `claude-haiku-5-5` cuando la variable de Actions
+`VITA_VOICE_MODEL` está vacía o ausente. El flujo reemplaza la entrada anterior en
+la definición de tarea de ECS. Solo admite ese modelo y `claude-haiku-4-5-20251001`.
+El valor local de desarrollo se conserva.
+
+Para revertir, establecer la variable de repositorio `VITA_VOICE_MODEL` en
+`claude-haiku-4-5-20251001` y volver a ejecutar `deploy-ai.yml` sobre `dev`.
+Comprobar que el servicio quede estable y que la revisión activa contenga una única
+entrada de ese nombre con el valor elegido. Para volver a 5.5, eliminar la variable
+y volver a ejecutar el despliegue. El pin de ElevenLabs se administra por separado.
+
 ## Corrección de orquestación y documentación — 14-11-2026
 
 La voz legacy de ElevenLabs carecía de tools de la app y su prompt negaba acceso
