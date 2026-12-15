@@ -1,0 +1,148 @@
+"""Etapas que deja un turno por la ruta de voz, con transporte y almacén simulados."""
+
+import asyncio
+import time
+
+import pytest
+
+from app.core.config import get_settings
+from app.observability import voice_capture
+from app.observability.voice_events import AiVoiceEventBatch, accepted_events
+from tests.test_vita_voice import post, rig  # noqa: F401
+
+PHRASE = "me duele la cabeza desde ayer"
+
+
+@pytest.fixture
+def saved(monkeypatch):
+    batches = []
+
+    async def record(batch):
+        batches.append(batch)
+
+    monkeypatch.setattr(get_settings(), "vita_observability_enabled", True)
+    monkeypatch.setattr(get_settings(), "vita_release", "003bbc7")
+    monkeypatch.setattr(voice_capture, "record_ai_events", record)
+    return batches
+
+
+async def settle():
+    while voice_capture._pending:
+        await asyncio.gather(*voice_capture._pending)
+
+
+def stages(batch):
+    """Lo que se guardaría de verdad: pasa por el mismo catálogo que la ingesta."""
+    events = accepted_events(AiVoiceEventBatch.model_validate(batch))
+    assert len(events) == len(batch["events"])
+    return [(e.stage, e.code, e.reason) for e in events]
+
+
+async def test_turno_completo(rig, saved):  # noqa: F811
+    assert (await post(rig)).status_code == 200
+    await settle()
+    [batch] = saved
+    assert stages(batch) == [
+        ("admission", "run", None),
+        ("first_token", "spoken", None),
+        ("answer", "completed", None),
+    ]
+    assert (batch["ordinal"], batch["providerTurn"], batch["release"]) == (1, 1, "003bbc7")
+    assert "Hola" not in str(batch) and "Respuesta" not in str(batch)
+
+
+async def test_422_deja_registro_sin_ordinal_ni_contenido(rig, saved):  # noqa: F811
+    response = await post(rig, {"stream": True, "messages": [{"role": PHRASE, "content": PHRASE}]})
+    assert response.status_code == 422
+    await settle()
+    [batch] = saved
+    assert stages(batch) == [("admission", "request_validation", None)]
+    assert (batch["ordinal"], batch["providerTurn"]) == (None, 1)
+    assert PHRASE not in str(batch)
+
+
+async def test_rechazo_por_sesion_cerrada(rig, saved):  # noqa: F811
+    rig.store.record.revoked = True
+    assert (await post(rig)).status_code == 403
+    await settle()
+    assert stages(saved[0]) == [("admission", "voice_session_inactive", None)]
+
+
+async def test_turno_obsoleto_al_admitir(rig, saved):  # noqa: F811
+    await post(rig)
+    rig.store.receipts[1].status = "superseded"
+    assert (await post(rig)).status_code == 200
+    await settle()
+    assert stages(saved[1]) == [("admission", "obsolete", None)]
+    assert saved[1]["ordinal"] == 1
+
+
+async def test_corte_del_cliente_tras_empezar(rig, saved):  # noqa: F811
+    """El cierre del flujo interior se apunta antes de entregar la captura."""
+    capture = voice_capture.TurnCapture("token", 1)
+    voice_capture._current.set(capture)
+
+    async def speaking():
+        try:
+            yield "uno"
+            yield "dos"
+        finally:
+            voice_capture.turn_closed(
+                status="cancelled", error_code="cancelled", first_token_ms=5, latency_ms=9
+            )
+
+    stream = voice_capture._flush_after(speaking(), capture)
+    assert await anext(stream) == "uno"
+    await stream.aclose()
+    await settle()
+    assert stages(saved[0]) == [
+        ("first_token", "spoken", None),
+        ("answer", "cancelled", "cancelled"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("code", "reason"),
+    [("symptom_report", "clinical_guard"), ("engine_decision", "engine_decision")],
+)
+async def test_bloqueo_clinico_no_revela_el_tema(saved, code, reason):
+    capture = voice_capture.TurnCapture("token", 1)
+    voice_capture._current.set(capture)
+    voice_capture.turn_closed(
+        status="rejected", error_code=code, first_token_ms=None, latency_ms=7392
+    )
+    capture.flush()
+    await settle()
+    assert stages(saved[0]) == [("answer", "rejected", reason)]
+
+
+async def test_almacen_lento_no_retrasa_el_turno(rig, saved, monkeypatch):  # noqa: F811
+    release = asyncio.Event()
+
+    async def stuck(_):
+        await release.wait()
+
+    monkeypatch.setattr(voice_capture, "record_ai_events", stuck)
+    started = time.perf_counter()
+    assert "Respuesta uno" in (await post(rig)).text
+    assert time.perf_counter() - started < 5 and voice_capture._pending
+    release.set()
+    await settle()
+
+
+async def test_sin_credencial_o_apagado_no_registra(rig, saved, monkeypatch):  # noqa: F811
+    denied = await post(rig, headers={**rig.headers, "Authorization": "Bearer no"})
+    assert denied.status_code == 401
+    monkeypatch.setattr(get_settings(), "vita_observability_enabled", False)
+    assert (await post(rig)).status_code == 200
+    await settle()
+    assert saved == []
+
+
+async def test_cola_llena_descarta(saved, monkeypatch):
+    monkeypatch.setattr(voice_capture, "_MAX_PENDING", 0)
+    capture = voice_capture.TurnCapture("token", 1)
+    capture.mark("admission", "run")
+    capture.flush()
+    await settle()
+    assert saved == []

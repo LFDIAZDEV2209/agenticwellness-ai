@@ -111,6 +111,25 @@
       "reasons": ["decrypt", "store", "transport", "upstream_error", "unknown"]
     },
     "capture": { "sources": ["ai", "api"], "ok": [], "fail": ["lost"] },
+    "first_token": { "sources": ["ai"], "ok": ["spoken"], "fail": [] },
+    "answer": {
+      "sources": ["ai"],
+      "ok": ["completed"],
+      "fail": ["failed", "cancelled", "rejected"],
+      "reasons": [
+        "cancelled",
+        "clinical_guard",
+        "empty_answer",
+        "engine_decision",
+        "guardrail_rejected",
+        "plan_change",
+        "provider_failure",
+        "unverified_activity",
+        "voice_turn_interrupted",
+        "voice_turn_obsolete",
+        "unknown"
+      ]
+    },
     "publish": { "sources": ["api"], "ok": ["published"], "fail": ["stale", "rejected"] },
     "ready": { "sources": ["api"], "ok": ["ready"], "fail": ["stale"] },
     "mounted": { "sources": ["api"], "ok": ["mounted"], "fail": ["stale", "timeout"] },

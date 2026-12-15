@@ -27,6 +27,7 @@ from app.observability.turn_trace import (
     error_code,
     persist_turn,
 )
+from app.observability.voice_capture import CapturedVoiceRoute, turn_admitted
 from app.safety.vita_delivery import classify_output, fallback_text, fingerprint, safety_reason
 from app.vita.capture import bare_confirmation, has_pending_proposals
 from app.vita.client import VitaAccessError, read_catalog
@@ -56,7 +57,9 @@ from app.voice.store import (
 from app.voice.turns import AdmittedVoiceGraph, _thread_slot, prepare_admitted_turn
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/internal/voice/v1", tags=["voice-runtime"])
+router = APIRouter(
+    prefix="/internal/voice/v1", tags=["voice-runtime"], route_class=CapturedVoiceRoute
+)
 
 
 def _log_failure(phase: str, exc: Exception) -> None:
@@ -386,6 +389,7 @@ async def completion(
     except TimeoutError as exc:
         raise HTTPException(status_code=503, detail="voice_turn_wait_timeout") from exc
 
+    turn_admitted(admission.action, admission.ordinal)
     revision = None
     reply = {}
 

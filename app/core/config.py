@@ -104,6 +104,8 @@ class Settings(BaseSettings):
     vita_observability_enabled: bool = False
     # Cuentas de prueba (`auth.users.Id` separados por coma) para apartarlas del uso real.
     vita_qa_user_ids: str = ""
+    # Commit desplegado, para comparar versiones en el ERP.
+    vita_release: str = ""
     vita_context_token_budget: int = Field(default=12_000, ge=4_000, le=200_000)
     vita_voice_enabled: bool = False
     vita_pilot_enabled: bool = False

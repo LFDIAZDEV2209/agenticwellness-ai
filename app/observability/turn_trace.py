@@ -304,7 +304,15 @@ async def persist_turn(
 ) -> str | None:
     """Inserta turno + eventos (append-only). Best-effort: nunca propaga errores."""
     from app.core.config import get_settings
+    from app.observability.voice_capture import turn_closed
 
+    if trace.channel == "voice":
+        turn_closed(
+            status=trace.status,
+            error_code=trace.error_code,
+            first_token_ms=trace.first_token_ms,
+            latency_ms=trace.latency_ms,
+        )
     logger.info("vita_turn %s", json.dumps(trace.to_log(), ensure_ascii=False))
     from app.db.models import VitaTurn, VitaTurnEvent
 
