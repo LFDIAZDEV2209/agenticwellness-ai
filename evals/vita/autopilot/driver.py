@@ -268,6 +268,7 @@ class Run:
                 id=t["id"],
                 answer=t["answer"],
                 languageFixture=(c.screen, c.op, c.target) == ("prof", "confirm", "Guardar idioma"),
+                bubbleFixture=c.screen == "home" and c.target in {"Abrir chat", "Ver menos"},
                 backFixture=(c.screen, c.op, c.target) == ("wellness-plan", "back", "Volver"),
                 contactFixture=(c.screen, c.op, c.target)
                 == ("wellness-emergency", "open", "Abrir contacto"),

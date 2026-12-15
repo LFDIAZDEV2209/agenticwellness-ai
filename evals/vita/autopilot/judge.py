@@ -76,6 +76,8 @@ _EFFECTS = {
     ("com", "tab", "Siguiendo"): "following",
     ("com", "tab", "Clubes"): "clubs",
     ("home", "swipe", "Carrusel"): "next_card",
+    ("home", "open", "Abrir chat"): "chat_open",
+    ("home", "close", "Ver menos"): "bubble_hidden",
     ("wellness-exercise", "tab", "Martes"): "tuesday",
     ("wellness-plan", "tab", "Calendario"): "year",
     ("wellness-supplements-new", "draft", "Dosis"): "dose_two",
@@ -228,7 +230,7 @@ def judge(c, r):
     expected = _EFFECTS.get((c.screen, c.op, c.target))
     if expected:
         destination = "wellness-year" if expected == "year" else c.screen
-        action = {"draft": "type", "swipe": "swipe"}.get(c.op, "tap")
+        action = {"draft": "type", "swipe": "swipe", "close": "close"}.get(c.op, "tap")
         if (
             len(steps) != 1
             or m["writes"]
