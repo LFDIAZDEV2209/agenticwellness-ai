@@ -62,12 +62,13 @@ async def lifespan(_app: FastAPI):
         await prewarm_embeddings()
     from app.history.service import retention_worker
     from app.vita.attachments import attachment_purge_worker
+    from app.voice.evidence import expiry_worker
 
     if settings.environment.lower() == "test" or not settings.database_url:
         async with retention_worker():
             yield
         return
-    async with retention_worker(), attachment_purge_worker():
+    async with retention_worker(), attachment_purge_worker(), expiry_worker():
         yield
 
 
