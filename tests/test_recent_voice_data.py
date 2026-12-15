@@ -22,6 +22,29 @@ def test_pending_order_requires_server_marker_and_adjacent_turn():
     assert not pending_voice_order([user, bot], "s", 2)
 
 
+def test_pending_order_survives_a_retried_turn_draft():
+    """Llamada real: «75 kilos» interrumpido y repetido por el proveedor perdía la orden."""
+    user = HumanMessage(content="Vita registra mi peso", id="voice:s:1:user")
+    bot = AIMessage(
+        content="¿Qué medida, valor y unidad registro?",
+        id="voice:s:1:bot",
+        additional_kwargs={"vita_clarification": True},
+    )
+    call = {"name": "record_measurement", "args": {"value": 75}, "id": "m1"}
+    draft = [
+        HumanMessage(content="75 kilos", id="voice:s:2:user"),
+        AIMessage(content="", id="run-1", tool_calls=[call]),
+        ToolMessage(content="{}", tool_call_id="m1", name="record_measurement"),
+    ]
+    assert pending_voice_order([user, bot, *draft], "s", 2) == user.content
+    # Un borrador de otro turno no se descarta: la pareja debe seguir siendo la última.
+    other = HumanMessage(content="75 kilos", id="voice:s:3:user")
+    assert not pending_voice_order([user, bot, other], "s", 2)
+    # Sin la marca del servidor, el borrador no la sustituye.
+    bot.additional_kwargs.clear()
+    assert not pending_voice_order([user, bot, *draft], "s", 2)
+
+
 @pytest.mark.asyncio
 async def test_split_appointment_remains_blocked(monkeypatch):
     model = AsyncMock()
