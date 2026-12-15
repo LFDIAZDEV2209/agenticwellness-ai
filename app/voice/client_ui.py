@@ -569,6 +569,32 @@ _PLANNED_CAPTURE = re.compile(
 )
 
 
+# Códigos propios del planificador: constantes, nunca texto del titular.
+_PLANNER_CODES = frozenset({
+    "invalid_goal", "invalid_plan", "invalid_snapshot", "invalid_ui_call",
+    "invalid_ui_history", "invalid_ui_json", "invalid_ui_pair", "invalid_ui_payload",
+    "missing_value", "mixed_decision", "scroll_direction", "step_count", "swipe_direction",
+    "truncated_plan", "unknown_operation", "unknown_reference", "untrusted_value",
+})
+
+# Registros que llegan al modelo del planificador (ver _PLANNED_CAPTURE). Las comidas
+# se deciden sin modelo en _meal_decision.
+_FALLBACK_FIELDS = (
+    ("record_measurement", re.compile(r"\b(?:peso|weight|pulso|heart rate|frecuencia cardiaca)\b")),
+    ("record_water", re.compile(r"\b(?:agua|water)\b")),
+    ("record_checkin", re.compile(r"\b(?:animo|mood)\b")),
+)
+
+
+def _capture_fallback(text: str) -> str | None:
+    """Registro pedido sin plan válido: la pregunta propia conserva la orden pendiente."""
+    if not capture_query(text):
+        return None
+    words = normalize(text)
+    found = [field for field, pattern in _FALLBACK_FIELDS if pattern.search(words)]
+    return found[0] if len(found) == 1 else None
+
+
 async def choose(text, screen, history, *, reply=None, english=False):
     """Planificador sin herramientas de escritura, con salida estructurada y refs observadas."""
     if history and blocked_mutation(text):
@@ -626,8 +652,20 @@ async def choose(text, screen, history, *, reply=None, english=False):
         return result["choice"]
     except (TimeoutError, ValidationError, ValueError, KeyError) as exc:
         # Solo el código propio. Un ValidationError puede contener lo que dijo el titular.
-        code = "truncated_plan" if exc.args == ("truncated_plan",) else type(exc).__name__
+        code = (
+            exc.args[0]
+            if type(exc) is ValueError and exc.args and exc.args[0] in _PLANNER_CODES
+            else type(exc).__name__
+        )
         logger.warning("vita_ui_choice_invalid reason=%s", code)
+        if reply is not None and not history:
+            pending = _pending_order(screen, history)
+            if field := _capture_fallback(f"{pending} {text}" if pending else text):
+                # Sin plan, el modelo general preguntaba el dato sin marcar la aclaración y
+                # la respuesta del turno siguiente («75 kilos») llegaba sin la orden.
+                logger.info("vita_ui_capture_fallback field=%s", field)
+                reply["text"] = CAPTURE_QUESTIONS[field][int(english)]
+                reply["clarification"] = True
         return None
     except Exception as exc:
         logger.warning("vita_ui_planner_unavailable type=%s", type(exc).__name__)
