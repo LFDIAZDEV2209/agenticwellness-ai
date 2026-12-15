@@ -1,0 +1,36 @@
+name: Vita · intención y latencia
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vita-semantic
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements-prod.txt
+      - name: Evaluar únicamente transcripciones sintéticas
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python -m evals.vita.compare
+      - name: Publicar resumen de la ejecución
+        if: always() && hashFiles('results/README.md') != ''
+        run: cat results/README.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('results/README.md') != ''
+        with:
+          name: vita-semantic
+          path: results/
+          retention-days: 14
