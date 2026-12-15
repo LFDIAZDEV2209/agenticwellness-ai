@@ -1,6 +1,5 @@
 """Una decisión semántica por orden. No ejecuta ni firma propuestas clínicas."""
 
-
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.vita.pilot import TARGETS, PilotPlan
@@ -22,7 +21,8 @@ class Step(BaseModel):
         description="Ref exacta del control visible. Vacía para destinos y propuestas."
     )
     value: str = Field(
-        description="Dato solicitado, dirección o valor de captura. Vacío si no aplica."
+        description="scroll: down/up. swipe: right/left. type: texto literal. "
+        "select: opción. Captura: dato pedido. Vacío si no aplica."
     )
 
 
@@ -69,7 +69,8 @@ siguiente paso, guía o alternativa → tap en el equivalente en español, aun s
 "muestra el resumen del cierre" → tap Ver resumen. Si el usuario pide una acción de riesgo
 confirm (publicar, reaccionar, cambiar preferencias, guardar cambios), elige tap sobre la
 ref de ese efecto: el dispositivo solicita consentimiento aparte. Nunca aceptes por el titular.
-Swipe siguiente: swipe right sobre grupo. Bajar: scroll down sobre rol scroll. Desplázate
+Swipe siguiente: swipe right sobre grupo. Bajar / scroll down / move down: siempre op scroll,
+ref del rol scroll y value down. Subir / scroll up: value up. Desplázate
 solo si se pide. Atrás: back sobre Volver. Select: select con el código de opción.
 Rellenar sin guardar, buscar o dejar borrador: type y copia literal SOLO el texto a introducir.
 Limpiar un campo: clear. Si no hay coincidencia segura, clarify. No elijas el primer nodo

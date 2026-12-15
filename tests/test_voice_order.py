@@ -51,3 +51,29 @@ def test_wire(monkeypatch):
     assert body["output_config"]["effort"] == "low"
     assert not {"temperature", "top_p", "budget_tokens"}.intersection(body)
     model.with_structured_output(Order, method="json_schema")
+
+
+def test_visible_labels_after_provider_privacy(monkeypatch):
+    import json
+
+    from langchain_core.messages import HumanMessage
+
+    from app.core.config import get_settings
+    from app.llm.factory import get_chat_model
+
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "fixture")
+    model = get_chat_model(provider="anthropic", model="claude-haiku-5-5")
+    attrs = {"role": "button", "risk": "free", "ref": "r2"}
+    projection = client_ui.control_view(
+        {
+            "nodes": [
+                {**attrs, "name": "Ver pendientes", "value": "private", "user_id": "private"},
+                {**attrs, "name": "private", "risk": "blocked"},
+                {**attrs, "name": "private", "dataOnly": True},
+                {**attrs, "name": "Abrir user@example.com"},
+            ]
+        }
+    )
+    body = model._get_request_payload([HumanMessage(content=json.dumps(projection))])
+    data = body["messages"][0]["content"]
+    assert "Ver pendientes" in data and "private" not in data and "user@example.com" not in data
