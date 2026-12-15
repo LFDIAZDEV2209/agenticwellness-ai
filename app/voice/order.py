@@ -2,6 +2,7 @@
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.tools.vita import VITA_READ_TOOL_NAMES
 from app.vita.actions import VITA_DESTINATIONS
 from app.vita.pilot import TARGETS, PilotPlan
 
@@ -9,7 +10,29 @@ GESTURES = ("tap", "scroll", "swipe", "type", "clear", "select", "toggle", "back
 ROUTES = tuple(TARGETS["navigate"])
 CAPTURES = tuple(TARGETS["capture"])
 SPECIAL = ("answer", "clarify", "stop", "blocked", "observe", "finish")
-OPS = (*GESTURES, *ROUTES, *CAPTURES, *SPECIAL)
+READS = tuple(sorted(VITA_READ_TOOL_NAMES - {"read_my_document"}))
+OPS = (*GESTURES, *ROUTES, *CAPTURES, *SPECIAL, *READS)
+
+
+class Goal(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    op: str = Field(description="Operación solicitada.", json_schema_extra={"enum": list(OPS)})
+    goal: str = Field(
+        description="Nombre breve del control en español, sin datos de personas. "
+        "Vacío en rutas, capturas y lecturas."
+    )
+    value: str = Field(description="Valor de captura o edición, dirección, opción o cadena vacía.")
+
+
+class SemanticOrder(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    screen: str = Field(
+        description="Módulo de destino de la acción principal. Vacío si no consta.",
+        json_schema_extra={"enum": [*ROUTES, ""]},
+    )
+    steps: list[Goal] = Field(
+        description="Objetivos en orden temporal. No inventes controles ni refs."
+    )
 
 
 class Step(BaseModel):
@@ -212,7 +235,7 @@ def slots(op: str, value: str) -> dict:
     return {}
 
 
-def validated(order: Order, text: str, view: dict) -> dict:
+def validated(order: Order | SemanticOrder, text: str, view: dict) -> dict:
     if not 1 <= len(order.steps) <= 5:
         raise ValueError("step_count")
     choice = None
@@ -223,6 +246,10 @@ def validated(order: Order, text: str, view: dict) -> dict:
         op = step.op
         if op not in OPS:
             raise ValueError("unknown_operation")
+        if op in READS:
+            tools[op] = {}
+            steps.append({"type": "read", "target": op})
+            continue
         if op in SPECIAL:
             if len(order.steps) != 1:
                 raise ValueError("mixed_decision")
@@ -236,13 +263,22 @@ def validated(order: Order, text: str, view: dict) -> dict:
                 tools[op] = slots(op, step.value)
             steps.append({"type": kind, "target": op})
             continue
-        matches = [node for node in view.get("nodes", []) if node.get("ref") == step.ref]
-        if len(matches) != 1:
-            raise ValueError("unknown_reference")
-        node = matches[0]
-        if node.get("dataOnly") or node.get("risk") not in ("free", "confirm", "sos"):
-            return dict(intent="blocked", choice=None, plan=[], tools={}, steps=[])
-        gesture = {"action": op, "ref": step.ref}
+        if isinstance(step, Goal):
+            if not step.goal.strip() or len(step.goal) > 80:
+                raise ValueError("invalid_goal")
+            gesture = {"action": op, "goal": step.goal}
+        else:
+            matches = [node for node in view.get("nodes", []) if node.get("ref") == step.ref]
+            if len(matches) != 1:
+                raise ValueError("unknown_reference")
+            node = matches[0]
+            if (
+                node.get("dataOnly")
+                or node.get("disabled")
+                or node.get("risk") not in ("free", "confirm", "sos")
+            ):
+                return dict(intent="blocked", choice=None, plan=[], tools={}, steps=[])
+            gesture = {"action": op, "ref": step.ref}
         if op in ("type", "select", "scroll", "swipe"):
             if not step.value or len(step.value) > 256:
                 raise ValueError("missing_value")
@@ -253,7 +289,7 @@ def validated(order: Order, text: str, view: dict) -> dict:
             if op == "swipe" and step.value not in ("left", "right"):
                 raise ValueError("swipe_direction")
             gesture["value"] = step.value
-        if not steps:
+        if not steps and isinstance(step, Step):
             choice = gesture
         steps.append(gesture)
     if plan:
@@ -264,7 +300,7 @@ def validated(order: Order, text: str, view: dict) -> dict:
         else plan[0][0]
         if plan
         else "ui"
-        if choice
+        if choice or (steps and "action" in steps[0])
         else op
         if op in ("clarify", "stop", "blocked")
         else "answer"

@@ -91,6 +91,53 @@ def test_blocked_has_no_ref():
     assert projection == {"controls": [], "restricciones": ["Teléfono"]}
 
 
+@pytest.mark.asyncio
+async def test_semantic_goal_is_not_a_device_ref(monkeypatch):
+    from app.voice.order import Goal, SemanticOrder
+
+    model = MagicMock()
+    request = AsyncMock(
+        return_value=SemanticOrder(
+            screen="wellness-diet", steps=[Goal(op="tap", goal="Historial", value="")]
+        )
+    )
+    model.with_structured_output.return_value.ainvoke = request
+    monkeypatch.setattr(client_ui, "get_chat_model", lambda **kwargs: model)
+    result = await client_ui.plan_order("abre mi historial de alimentación", {}, [])
+    assert result["choice"] is None and result["intent"] == "ui"
+    assert result["screen"] == "wellness-diet" and result["steps"] == [
+        {"action": "tap", "goal": "Historial"}
+    ]
+    request.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_short_ref_bound_to_observation(monkeypatch):
+    model = MagicMock()
+    req = AsyncMock(return_value=Order(steps=[Step(op="tap", ref="r1", value="")]))
+    model.with_structured_output.return_value.ainvoke = req
+    monkeypatch.setattr(client_ui, "get_chat_model", lambda **kwargs: model)
+    history = [
+        (
+            {"action": "observe"},
+            {
+                "view": {
+                    "nodes": [{"name": "Ver perfil", "ref": "opaque-123", "risk": "free"}],
+                    "next": 7,
+                }
+            },
+        )
+    ]
+    result = await client_ui.plan_order("Ver perfil", "home", history)
+    assert result["choice"]["ref"] == "opaque-123"
+    assert "opaque-123" not in req.await_args.args[0][1].content
+    req.return_value = decision(("clarify", ""))
+    assert (await client_ui.plan_order("Ver más", "home", history))["choice"] == {
+        "action": "observe",
+        "offset": 7,
+    }
+
+
 def test_masked_device_capability():
     projection = client_ui.control_view(
         {
