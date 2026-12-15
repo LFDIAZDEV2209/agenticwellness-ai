@@ -89,7 +89,7 @@ Quien llama ignora los fallos: perder un evento nunca afecta al paciente.
 
 ## Etapas de la propia IA
 
-`app/observability/voice_capture.py` las apunta en memoria durante el turno y las escribe después, en otra tarea.
+`app/observability/voice_capture.py` las apunta en memoria durante el turno y las escribe después, en otra tarea. Admite 100 escrituras pendientes por instancia; lo que no cabe o falla se cuenta como `capture/lost`.
 
 | Etapa | Cuándo | Código |
 | --- | --- | --- |

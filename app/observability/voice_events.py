@@ -264,17 +264,19 @@ async def ingest(db: AsyncSession, batch: VoiceEventBatch) -> int:
 
 async def record_ai_events(
     batch: dict[str, Any], *, session_factory: Callable[[], Any] | None = None
-) -> None:
-    """Registro de la propia IA. Mejor esfuerzo: nunca lanza ni copia valores al log."""
+) -> bool:
+    """Registro de la propia IA. Nunca lanza ni copia valores al log. `False`: se perdió."""
     try:
         if not get_settings().vita_observability_enabled:
-            return
+            return True
         if session_factory is None:
             from app.db.engine import async_session as session_factory
         async with session_factory() as db:
             await ingest(db, AiVoiceEventBatch.model_validate(batch))
+        return True
     except Exception as exc:
         logger.warning("vita_voice_events_failed error=%s", type(exc).__name__)
+        return False
 
 
 async def purge_expired(db: AsyncSession, *, now: datetime | None = None) -> int:

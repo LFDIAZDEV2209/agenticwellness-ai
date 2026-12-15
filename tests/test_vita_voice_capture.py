@@ -19,10 +19,12 @@ def saved(monkeypatch):
 
     async def record(batch):
         batches.append(batch)
+        return True
 
     monkeypatch.setattr(get_settings(), "vita_observability_enabled", True)
     monkeypatch.setattr(get_settings(), "vita_release", "003bbc7")
     monkeypatch.setattr(voice_capture, "record_ai_events", record)
+    monkeypatch.setattr(voice_capture, "_lost", 0)
     return batches
 
 
@@ -139,10 +141,31 @@ async def test_sin_credencial_o_apagado_no_registra(rig, saved, monkeypatch):  #
     assert saved == []
 
 
-async def test_cola_llena_descarta(saved, monkeypatch):
-    monkeypatch.setattr(voice_capture, "_MAX_PENDING", 0)
-    capture = voice_capture.TurnCapture("token", 1)
-    capture.mark("admission", "run")
-    capture.flush()
+async def test_lo_perdido_se_cuenta_cuando_la_base_vuelve(saved, monkeypatch):
+    def turn():
+        capture = voice_capture.TurnCapture("token", 1)
+        capture.mark("admission", "run")
+        capture.mark("first_token", "spoken")
+        capture.flush()
+
+    record, down = voice_capture.record_ai_events, True
+
+    async def unstable(batch):
+        return False if down else await record(batch)
+
+    monkeypatch.setattr(voice_capture, "record_ai_events", unstable)
+    with monkeypatch.context() as full:
+        full.setattr(voice_capture, "_MAX_PENDING", 0)
+        turn()
+    turn()
     await settle()
     assert saved == []
+
+    down = False
+    turn()
+    await settle()
+    turn()
+    await settle()
+    assert [len(batch["events"]) for batch in saved] == [2, 1, 2]
+    assert stages(saved[1]) == [("capture", "lost", None)]
+    assert saved[1]["events"][0]["amount"] == 4

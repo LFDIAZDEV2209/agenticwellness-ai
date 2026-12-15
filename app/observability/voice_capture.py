@@ -27,6 +27,8 @@ logger = logging.getLogger(__name__)
 # Con la base de datos parada se pierden eventos, no memoria.
 _MAX_PENDING = 100
 _pending: set[asyncio.Task] = set()
+# Eventos perdidos por esta instancia que la tabla aún no conoce.
+_lost = 0
 _current: ContextVar[TurnCapture | None] = ContextVar("vita_voice_capture", default=None)
 
 # Los bloqueos clínicos se guardan sin decir cuál: el tema ya es un dato de salud.
@@ -76,9 +78,10 @@ class TurnCapture:
         self._closed = True
         if len(_pending) >= _MAX_PENDING:
             logger.warning("vita_voice_capture_dropped count=%d", len(self._events))
+            _add_lost(len(self._events))
             return
         task = asyncio.create_task(
-            record_ai_events(
+            _store(
                 {
                     "sessionToken": self._token,
                     "providerTurn": self._provider_turn,
@@ -91,6 +94,28 @@ class TurnCapture:
         )
         _pending.add(task)
         task.add_done_callback(_pending.discard)
+
+
+def _add_lost(count: int) -> None:
+    global _lost
+    _lost += count
+
+
+async def _store(batch: dict[str, Any]) -> None:
+    """Escribe el turno y, si la base de datos responde, también lo perdido hasta ahora."""
+    global _lost
+    if not await record_ai_events(batch):
+        _add_lost(len(batch["events"]))
+        return
+    if not _lost:
+        return
+    amount, _lost = min(_lost, 1_000_000), 0
+    lost = {"id": str(uuid4()), "stage": "capture", "code": "lost", "seq": 0, "amount": amount}
+    # Sin sesión: las pérdidas son de la instancia, no de este turno.
+    if not await record_ai_events(
+        {"sessionToken": "invalid", "release": batch["release"], "events": [lost]}
+    ):
+        _add_lost(amount)
 
 
 def _rejection_code(exc: Exception) -> str:
