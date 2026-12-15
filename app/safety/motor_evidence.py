@@ -189,6 +189,10 @@ def _capture_values(message: ToolMessage):
         program = data.get("program")
         meal = program.get("meal") if isinstance(program, dict) else None
         if isinstance(meal, dict):
+            if message.name == "record_meal" and isinstance(message.artifact, dict):
+                for proposal in _objects(message.artifact.get("proposals")):
+                    for food in _objects(proposal.get("foods")):
+                        yield f"food:{food.get('name')}", food.get("grams")
             yield "kcal", meal.get("calories")
             for macro in ("protein", "carbs", "fat", "fiber"):
                 yield macro, meal.get(macro + "G")

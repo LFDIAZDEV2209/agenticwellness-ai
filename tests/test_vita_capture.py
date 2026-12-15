@@ -763,7 +763,11 @@ async def test_estimated_meal_proposal_from_food_or_photo(backend, photo):
         if photo:
             assert body["estimate"] == {"contentType": "image/jpeg", "photo": "YWJj"}
         else:
-            assert body["estimate"] == {"foods": [{"name": "pan", "grams": 50}]}
+            assert body["estimate"] == {
+                "foods": [
+                    {"name": "pan", "grams": 50, "estimated": False, "key": "white bread"}
+                ]
+            }
         return httpx.Response(
             200,
             json={
@@ -818,15 +822,27 @@ async def test_estimated_meal_proposal_from_food_or_photo(backend, photo):
     assert state["messages"][-1].content == reply
 
 
-async def test_food_estimate_cannot_invent_grams(backend):
+async def test_model_grams_are_replaced_by_the_server_portion(backend):
+    """El modelo no fija la cantidad: si la persona no dijo gramos, la estima el servidor."""
     requests, _ = backend
     graph, _ = capture_graph(
         call("record_meal", {"meal_code": "des", "foods": [{"name": "pan", "grams": 50}]}, "p"),
         AIMessage(content="¿Qué cantidad?"),
     )
+    await graph.ainvoke({"input": "Registra mi desayuno de pan"}, config=config("text"))
+    (food,) = bodies(requests, "propose")[0]["estimate"]["foods"]
+    assert food == {"name": "pan", "grams": 27, "estimated": True, "key": "white bread"}
+
+
+async def test_model_cannot_add_foods_nobody_mentioned(backend):
+    requests, _ = backend
+    graph, _ = capture_graph(
+        call("record_meal", {"meal_code": "des", "foods": [{"name": "queso"}]}, "p"),
+        AIMessage(content="¿Qué comiste?"),
+    )
     state = await graph.ainvoke({"input": "Registra mi desayuno de pan"}, config=config("text"))
     assert not requests
-    assert "ask_for_food_and_grams" in str(tool_results(state, "record_meal"))
+    assert "vita_capture_food_not_said" in str(tool_results(state, "record_meal"))
 
 
 @pytest.mark.parametrize(
@@ -942,7 +958,7 @@ async def test_unknown_food_requests_clarification_without_saving(backend):
     )
     (result,) = tool_results(state, "record_meal")
     assert result["code"] == "vita_capture_unknown_food"
-    assert "tipo exacto" in result["message"]
+    assert "No pidas gramos" in result["message"]
     assert not result["saved"] and not bodies(requests, "confirm")
 
 

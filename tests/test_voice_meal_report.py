@@ -44,7 +44,8 @@ def no_model(monkeypatch):
     ],
 )
 def test_recognized_meals(text, code, food):
-    assert meal_report(text) == (code, food)
+    report = meal_report(text)
+    assert (report.meal_code, bool(report.food)) == (code, food)
 
 
 @pytest.mark.parametrize(
@@ -116,14 +117,18 @@ async def test_answer_completes_the_original_meal(no_model):
     }
     decision = await client_ui.plan_order("Desayuno", screen, [])
     assert decision["plan"] == [("capture", "record_meal")]
-    assert decision["tools"] == {"record_meal": {"meal_code": "des"}}
+    assert decision["tools"] == {
+        "record_meal": {"meal_code": "des", "foods": [{"name": "avena"}, {"name": "banano"}]}
+    }
     no_model.assert_not_called()
 
 
 async def test_complete_report_is_a_capture(no_model):
     decision = await client_ui.plan_order("Desayuné avena con banano", "home", [])
     assert decision["intent"] == "capture"
-    assert decision["tools"] == {"record_meal": {"meal_code": "des"}}
+    assert decision["tools"] == {
+        "record_meal": {"meal_code": "des", "foods": [{"name": "avena"}, {"name": "banano"}]}
+    }
 
 
 @pytest.mark.parametrize(
