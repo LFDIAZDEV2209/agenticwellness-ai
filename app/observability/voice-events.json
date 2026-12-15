@@ -148,7 +148,12 @@
         "busy",
         "inactive",
         "stopped",
-        "stale"
+        "stale",
+        "unverified",
+        "interrupted",
+        "invalid",
+        "unsupported",
+        "capture_required"
       ]
     },
     "confirm": { "sources": ["app"], "ok": ["confirmed", "declined"], "fail": ["expired", "error"] },
