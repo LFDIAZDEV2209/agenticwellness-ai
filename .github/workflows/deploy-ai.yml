@@ -139,25 +139,32 @@ jobs:
         shell: bash
         env:
           VITA_PILOT_ENABLED: ${{ vars.VITA_PILOT_ENABLED || 'true' }}
+          VITA_VOICE_MODEL: ${{ vars.VITA_VOICE_MODEL || 'claude-haiku-5-5' }}
           VITA_ELEVENLABS_VERSION_ID: ${{ vars.VITA_ELEVENLABS_VERSION_ID || 'agtvrsn_8101m9vey64tfsvt0f33smynnbsq' }}
         run: |
           case "$VITA_PILOT_ENABLED" in true|false) ;; *) echo "::error::Bandera Vita inválida"; exit 1 ;; esac
+          case "$VITA_VOICE_MODEL" in
+            claude-haiku-5-5|claude-haiku-4-5-20251001) ;;
+            *) echo "::error::Modelo de voz de Vita inválido"; exit 1 ;;
+          esac
           [[ "$VITA_ELEVENLABS_VERSION_ID" =~ ^agtvrsn_[a-zA-Z0-9]+$ ]] || { echo "::error::Versión de Vita inválida"; exit 1; }
           TASK_DEF_JSON=$(aws ecs describe-task-definition --task-definition "${{ env.ECS_SERVICE }}" --region "${{ env.AWS_REGION }}" --query "taskDefinition" --output json)
           NEW_IMAGE="${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}"
           # BACKEND_BASE_URL: ALB interno de la VPC para tools del AI Service
           # (get_patient_data → /api/v1/internal/agents/patient-context con
           # X-Internal-Key). Declarativo e idempotente (reemplaza si existe).
-          NEW_TASK_DEF_JSON=$(echo "$TASK_DEF_JSON" | jq --arg img "$NEW_IMAGE" --arg pilot "$VITA_PILOT_ENABLED" --arg version "$VITA_ELEVENLABS_VERSION_ID" '
+          NEW_TASK_DEF_JSON=$(echo "$TASK_DEF_JSON" | jq --arg img "$NEW_IMAGE" --arg pilot "$VITA_PILOT_ENABLED" --arg version "$VITA_ELEVENLABS_VERSION_ID" --arg model "$VITA_VOICE_MODEL" '
             .containerDefinitions[0].image = $img |
               .containerDefinitions[0].environment = ([
               .containerDefinitions[0].environment[]?
               | select(.name != "VITA_PILOT_ENABLED")
+              | select(.name != "VITA_VOICE_MODEL")
               | select(.name != "BACKEND_BASE_URL" and .name != "VITA_RUNTIME_ENABLED" and .name != "VITA_TRANSCRIPT_SYNC_ENABLED" and .name != "VITA_ELEVENLABS_AGENT_ID" and .name != "VITA_ELEVENLABS_VERSION_ID" and .name != "VITA_VOICE_ENABLED" and .name != "VITA_VOICE_TRANSPORT_VERIFIED")
             ] + [
               {"name": "BACKEND_BASE_URL", "value": "http://internal-cooppadresd-alb-internal-1395345436.us-east-2.elb.amazonaws.com"},
               {"name": "VITA_RUNTIME_ENABLED", "value": "true"},
               {"name": "VITA_PILOT_ENABLED", "value": $pilot},
+              {"name": "VITA_VOICE_MODEL", "value": $model},
               {"name": "VITA_TRANSCRIPT_SYNC_ENABLED", "value": "true"},
               {"name": "VITA_ELEVENLABS_AGENT_ID", "value": "agent_5501m7dgvbpff26b1nk5s73qx4kf"},
               {"name": "VITA_ELEVENLABS_VERSION_ID", "value": $version},
