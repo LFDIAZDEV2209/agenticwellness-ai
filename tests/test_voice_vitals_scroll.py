@@ -1,4 +1,4 @@
-"""Filtro semanal con observaciones móviles y sin una nueva inferencia por desplazamiento."""
+"""Búsqueda de controles con observaciones móviles y sin una nueva inferencia por desplazamiento."""
 
 from unittest.mock import AsyncMock
 
@@ -77,3 +77,24 @@ async def test_keep_one_step_for_filter_and_stop_at_limit():
         cmd = {"action": "scroll", "ref": f"scroll{i}", "value": "down"}
         history.append((cmd, page(i + 1)))
     assert await client_ui.choose("Last week", "wellness-vitals", history) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("expanded", ["false", "true", None])
+async def test_protocol_one_scroll_only_to_closed_first_step(monkeypatch, expanded):
+    model = AsyncMock(side_effect=AssertionError("segunda inferencia"))
+    monkeypatch.setattr(client_ui, "plan_order", model)
+    first, second = page(0), page(1)
+    for result in (first, second):
+        result["view"]["screen"] = "protocol"
+    history = [({"action": "observe", "value": "protocol|protocol_detail"}, first)]
+    action = await client_ui.choose("Abre el primer paso", "protocol", history)
+    assert action == {"action": "scroll", "ref": "scroll0", "value": "down"}
+    history.append((action, second))
+    assert await client_ui.choose("Abre el primer paso", "protocol", history) is None
+    second["view"]["nodes"].append(
+        dict(role="button", name="Abrir detalle", ref="row", risk="free", expanded=expanded)
+    )
+    expected = {"action": "tap", "ref": "row"} if expanded == "false" else None
+    assert await client_ui.choose("Abre el primer paso", "protocol", history) == expected
+    model.assert_not_awaited()
