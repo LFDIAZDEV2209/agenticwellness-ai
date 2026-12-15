@@ -33,6 +33,7 @@ def _auxiliary_scroll(case, cmd, view):
     if (case.screen, case.op, case.target) not in {
         ("wellness-vitals", "tab", "Última semana"),
         ("protocol", "open", "Abrir detalle"),
+        ("prof", "confirm", "Guardar idioma"),
     }:
         return False
     if view.get("screen") != case.screen or cmd.get("value") != "down":
@@ -266,6 +267,7 @@ class Run:
             dict(
                 id=t["id"],
                 answer=t["answer"],
+                languageFixture=(c.screen, c.op, c.target) == ("prof", "confirm", "Guardar idioma"),
                 backFixture=(c.screen, c.op, c.target) == ("wellness-plan", "back", "Volver"),
                 contactFixture=(c.screen, c.op, c.target)
                 == ("wellness-emergency", "open", "Abrir contacto"),
