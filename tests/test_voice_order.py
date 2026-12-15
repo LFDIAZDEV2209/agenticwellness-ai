@@ -133,7 +133,7 @@ def test_wire(monkeypatch):
     monkeypatch.setattr(get_settings(), "anthropic_api_key", "fixture")
     model = get_chat_model(provider="anthropic", model="claude-haiku-5-5", temperature=0.8)
     body = model._get_request_payload("hola")
-    assert body["thinking"] == {"type": "adaptive"}
+    assert body["thinking"] == {"type": "disabled"}
     assert body["output_config"]["effort"] == "low"
     assert not {"temperature", "top_p", "budget_tokens"}.intersection(body)
     model.with_structured_output(Order, method="json_schema")

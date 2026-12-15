@@ -59,7 +59,7 @@ def test_low_payload(monkeypatch):
     payload = model._get_request_payload([HumanMessage(content="Abre mis avisos")])
     assert payload["model"] == "claude-haiku-5-5"
     assert payload["output_config"]["effort"] == "low"
-    assert payload["thinking"] == {"type": "adaptive"}
+    assert payload["thinking"] == {"type": "disabled"}
     assert "temperature" not in payload and "top_p" not in payload
     assert model.max_retries == 0
 

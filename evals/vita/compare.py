@@ -81,7 +81,7 @@ def model_for(name: str, meter: Meter) -> PrivateChatAnthropic:
         streaming=True,
         max_retries=0,
         callbacks=[meter],
-        thinking={"type": "adaptive"},
+        thinking={"type": "disabled"},
         output_config={"effort": effort} if effort else None,
     )
 
