@@ -19,6 +19,7 @@ from app.core.config import get_settings
 from app.history.service import history_service
 from app.vita.client import VitaAccessError, read_catalog
 from app.vita.locking import ThreadBusyError, thread_guard
+from app.voice.audio import archive_verified_audio
 from app.voice.store import VitaVoiceSession, VoiceContextError, voice_store
 
 MAX_TRANSCRIPT_BYTES = 1_000_000
@@ -249,6 +250,7 @@ async def sync_closed_thread(user_id: str, thread_id: str, graph) -> tuple[str, 
                             as_node="agent",
                         )
                     await voice_store.mark_transcript_synced(record.id, transcript.digest)
+                    await archive_verified_audio(record)
                     statuses.append("synchronized")
     except ThreadBusyError:
         return "busy", bound
