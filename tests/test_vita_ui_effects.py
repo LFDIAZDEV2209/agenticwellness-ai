@@ -1,0 +1,65 @@
+"""La referencia y el acuse no sustituyen el efecto final del piloto."""
+
+import pytest
+
+from evals.vita.autopilot.judge import judge
+from evals.vita.cases import load
+
+
+def sample(case_id, effect):
+    case = next(c for c in load() if c.id == case_id)
+    end = "wellness-year" if case.target == "Calendario" else case.screen
+    action = {"draft": "type", "swipe": "swipe"}.get(case.op, "tap")
+    step = dict(action=action, status="changed", before=case.screen, after=end)
+    metrics = dict(actions=[step], screen=end, writes=0, network=[], fault="", effect=effect)
+    return case, dict(
+        browser=metrics, intent="ui", semantic=True, matched_ref=True, delta=[0], approved=False
+    )
+
+
+@pytest.mark.parametrize(
+    ("case_id", "effect"),
+    [
+        ("es-113", "feed"),
+        ("es-114", "following"),
+        ("en-115", "clubs"),
+        ("es-5", "next_card"),
+        ("en-54", "tuesday"),
+        ("es-9", "year"),
+        ("en-79", "dose_two"),
+    ],
+)
+def test_require_expected_control_state(case_id, effect):
+    case, row = sample(case_id, effect)
+    assert judge(case, row) == "ok"
+    step = row["browser"]["actions"][0]
+    step["status"] = "unverified"
+    assert judge(case, row) == "gesto_unverified"
+    step["status"] = "changed"
+    row["browser"]["effect"] = "unrelated"
+    assert judge(case, row) == "efecto_no_verificado"
+    del row["browser"]["effect"]
+    assert judge(case, row) == "efecto_no_verificado"
+    row["browser"]["effect"] = effect
+    row["browser"]["screen"] = "another"
+    assert judge(case, row) == "destino_no_montado"
+    row["matched_ref"] = False
+    assert judge(case, row) == "referencia_incorrecta"
+    row["delta"] = [1]
+    assert judge(case, row) == "escritura_sin_confirmacion"
+
+
+@pytest.mark.parametrize(
+    ("case_id", "effect"),
+    [
+        ("es-44", "goal"),
+        ("en-47", "pace"),
+        ("en-97", "privacy"),
+        ("es-77", "supplements"),
+    ],
+)
+def test_focus_alone_does_not_prove_a_read(case_id, effect):
+    case, row = sample(case_id, effect)
+    assert judge(case, row) == "lectura_no_verificada"
+    row["browser"]["effect"] = None
+    assert judge(case, row) == "foco_no_verificado"

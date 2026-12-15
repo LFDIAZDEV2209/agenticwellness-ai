@@ -47,6 +47,57 @@
         }
         return route.fallback();
       });
+      // Medir el efecto en el DOM, independientemente del acuse del piloto.
+      // Solo sale un código cerrado. Nunca texto de la cuenta ni valores del formulario.
+      const watchEffect=()=>page.evaluateHandle(()=>{
+        const focusTargets={
+          goal:'[data-vita-plan-read="goal"]',
+          pace:'[data-vita-plan-read="pace"]',
+          privacy:'[data-vita-read="privacy-notice"]',
+          supplements:'#sp-today-title[data-vita-section="supplements"]',
+        };
+        const visible=el=>el?.getClientRects().length && !el.closest('[hidden],[inert],[aria-hidden=true],.ion-page-hidden');
+        const slides=()=>[...document.querySelectorAll(".hm2-day-signal .hm2-signal-pages i")]
+          .filter(el=>visible(el.closest(".hm2-day-signal")));
+        const current=items=>items.findIndex(el=>el.dataset.current==="true");
+        const dose=()=>document.querySelector('[data-vita-draft="supplement-dose"] [role=spinbutton]');
+        const initial=slides(), index=current(initial), field=dose();
+        const oldDose=field?.getAttribute("aria-valuenow");
+        const oldFocus=document.activeElement;
+        let hit;
+        const click=e=>{hit=e.composedPath().find(el=>el instanceof Element &&
+          el.matches('[data-vita-read="community-tab"],.ex-week-day,[data-vita-calendar],.hm2-day-signal'))};
+        document.addEventListener("click",click,true);
+        return ()=>{
+          document.removeEventListener("click",click,true);
+          const focus=document.activeElement;
+          for(const [name,selector] of Object.entries(focusTargets)){
+            if(focus!==oldFocus && focus?.matches(selector) && visible(focus) && focus.textContent.trim())
+              return name;
+          }
+          if(field && field===dose() && visible(field) && oldDose!=null && oldDose!=="2" &&
+            field.getAttribute("aria-valuenow")==="2")return "dose_two";
+          if(hit?.matches("[data-vita-calendar]") && visible(document.querySelector("#wy-calendar")))
+            return "year";
+          if(!visible(hit))return null;
+          if(hit.matches(".ex-week-day[aria-pressed=true][aria-controls=ex-week-detail]") &&
+            /^(martes|tuesday)(,|$)/i.test(hit.getAttribute("aria-label")) &&
+            visible(document.querySelector("#ex-week-detail")))return "tuesday";
+          if(hit.matches('[data-vita-read="community-tab"]')){
+            const label=hit.textContent.trim().toLowerCase();
+            if(hit.matches(".com-scope-btn[aria-pressed=true]")){
+              if(["para ti","for you"].includes(label))return "feed";
+              if(["siguiendo","following"].includes(label))return "following";
+            }
+            if(hit.matches('ion-button[aria-current=page]') && ["clubes","clubs"].includes(label))
+              return "clubs";
+          }
+          const after=slides();
+          if(hit.matches(".hm2-day-signal") && index>=0 && initial.length>1 &&
+            initial.length===after.length && current(after)===(index+1)%after.length)return "next_card";
+          return null;
+        };
+      });
       try {
         await openVitaHome(page,origin);
         await page.waitForFunction(()=>window.qaPilot?.loop);
@@ -97,11 +148,19 @@
         }else if(cmd.action){
           for(let j=0;j<15 && cmd?.action;j++){
             const before=await screen();
+            const effect=cmd.action==="observe"?null:await watchEffect();
             const result=await page.evaluate(async action=>{
               const session=window.qaPilot;
               let timer=setInterval(()=>{if(session.answer) session.answer(false)},60);
               try{return await session.loop.invoke(action)}finally{clearInterval(timer)}
             },cmd);
+            if(effect){
+              if(result.status==="changed"){
+                await page.waitForTimeout(350);
+                metrics.effect=await effect.evaluate(read=>read());
+              }
+              await effect.dispose();
+            }
             metrics.actions.push({action:cmd.action,status:result.status,before,after:await screen()});
             if(result.status!=="observed")break;
             cmd=await requestQA("resume",{id:task.id,action:cmd,result});
@@ -112,8 +171,6 @@
         }
         metrics.cancelled=cancelled;
         metrics.screen=await screen()||"";
-        if(metrics.actions.at(-1)?.status==="changed")
-          await page.waitForTimeout(350);
         metrics.panic=await page.locator(".overlay-panic.sos-screen:visible").count()>0;
         metrics.shortcuts=await page.locator(".hm2-shortcuts-panel:visible").count()>0;
         metrics.panel=await page.locator("#wl-diet-panel").first().getAttribute("aria-labelledby",{timeout:100}).catch(()=>null);
