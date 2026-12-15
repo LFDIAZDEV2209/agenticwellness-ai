@@ -19,7 +19,10 @@ from pydantic import (
 )
 from pydantic.alias_generators import to_camel
 
-Scope = Literal["day", "nutrition", "assessments", "podcast", "exercise", "progress", "next_step"]
+Scope = Literal[
+    "day", "nutrition", "assessments", "podcast", "exercise", "progress", "next_step",
+    "plan_goal", "plan_pace",
+]
 
 
 class AppAction(BaseModel):

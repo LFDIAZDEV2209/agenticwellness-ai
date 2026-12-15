@@ -200,6 +200,18 @@ def judge(c, r):
     if c.op == "tab" and c.screen == "wellness-diet" and c.target == "Historial":
         return "ok" if m.get("panel") == "wl-diet-tab-historial" else "pestana_incorrecta"
     key = (c.screen, c.target)
+    if c.op == "read" and _FOCUS.get(key) in {"goal", "pace"}:
+        if m["screen"] != c.screen or m.get("effect") != _FOCUS[key]:
+            return "foco_no_verificado"
+        if (
+            r.get("plan_read_scope") == "plan_" + _FOCUS[key]
+            and "GET context 200" in r.get("backend", [])
+            and len(steps) == 1
+            and steps[0]["action"] == "tap"
+            and not m["writes"]
+        ):
+            return "ok"
+        return "lectura_no_verificada"
     if c.op == "read" and key in _FOCUS:
         if m["screen"] != c.screen or m.get("effect") != _FOCUS[key]:
             return "foco_no_verificado"

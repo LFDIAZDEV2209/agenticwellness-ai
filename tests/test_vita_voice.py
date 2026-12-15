@@ -457,6 +457,78 @@ async def test_vita_ui_ack_precedes_planning_and_rechecks_epoch(rig, interrupt, 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("goal", "role", "scope", "data", "expected"),
+    [
+        ("current_goal", "group", "plan_goal", {"goal": "masa"}, "subir masa muscular"),
+        (
+            "explain_pace",
+            "list",
+            "plan_pace",
+            {"paceToday": "s", "paceNext": "m"},
+            "desde mañana será moderado",
+        ),
+    ],
+)
+async def test_vita_ui_plan_read_after_signed_focus(rig, goal, role, scope, data, expected):
+    from app.vita.contracts import ContextEnvelope
+    from app.voice import plan_read
+    from app.voice.order_targets import TARGETS
+
+    rig.store.record.version_id = "fixture"
+    rig.monkeypatch.setattr(get_settings(), "vita_elevenlabs_version_id", "fixture")
+    rig.monkeypatch.setattr(get_settings(), "vita_pilot_enabled", True)
+    rig.monkeypatch.setattr(
+        vita_voice, "pilot_context", AsyncMock(return_value={"screen": "home", "revision": 1})
+    )
+    target = TARGETS[goal]
+    plan = {
+        "screen": target.screen,
+        "choice": None,
+        "intent": "ui",
+        "steps": [{"action": "tap", "goal": goal}],
+        "goal": goal,
+    }
+    rig.monkeypatch.setattr(vita_voice.client_ui, "plan_order", AsyncMock(return_value=plan))
+    read = AsyncMock(return_value=ContextEnvelope(status="ok", data=data))
+    rig.monkeypatch.setattr(plan_read, "read_context", read)
+    request = body(
+        "Dime mi meta" if scope == "plan_goal" else "Explica el ritmo",
+        tools=[{"type": "function", "function": {"name": "vita_ui"}}],
+    )
+    for i in range(2):
+        response = await post(rig, request)
+        assert response.status_code == 200
+        call = next(
+            json.loads(line[6:])["choices"][0]["delta"]["tool_calls"][0]
+            for line in response.text.splitlines()
+            if '"tool_calls":' in line
+        )
+        node = {
+            "role": role,
+            "name": target.label,
+            "ref": f"r{i}",
+            "risk": "free",
+            "focused": bool(i),
+        }
+        result = {
+            "status": "changed" if i else "observed",
+            "remaining": 14 - i,
+            "view": {"screen": target.screen, "nodes": [node]},
+        }
+        request["messages"].extend(
+            [
+                {"role": "assistant", "content": None, "tool_calls": [call]},
+                {"role": "tool", "content": json.dumps(result), "tool_call_id": call["id"]},
+            ]
+        )
+        read.assert_not_awaited()
+    final = await post(rig, request)
+    assert final.status_code == 200
+    read.assert_awaited_once_with(scope, rig.store.record.user_id)
+    assert expected in final.text
+
+
 async def test_vita_ui_elevenlabs_stream_and_tool_result_share_one_turn(rig):
     # Contrato Chat Completions del agente vita-ui-v1. Datos de usuario sintéticos.
     from scripts.provision_vita_ui import TOOL
