@@ -6,7 +6,7 @@ import hmac
 import json
 import logging
 import time
-from contextlib import suppress
+from contextlib import aclosing, suppress
 from typing import Literal
 
 from anyio import CancelScope
@@ -44,7 +44,13 @@ from app.voice.language import (
     valid_language_followup,
 )
 from app.voice.prefix import VoicePrefix
-from app.voice.store import VoiceBinding, VoiceContextError, voice_store
+from app.voice.store import (
+    TurnAdmission,
+    VitaVoiceSession,
+    VoiceBinding,
+    VoiceContextError,
+    voice_store,
+)
 from app.voice.turns import AdmittedVoiceGraph, _thread_slot, prepare_admitted_turn
 
 logger = logging.getLogger(__name__)
@@ -181,7 +187,7 @@ async def completion(
         _check_rate_limit(http_request, record.user_id)
         ordinal, prefix, previous = history_identity(payload.messages)
         switch = language_switch(payload.messages, payload.tools, record.language)
-        ui_call = None
+        planner_screen = None
         ui_history = []
         ui_return = payload.messages[-1].role == "tool" and not valid_language_followup(
             payload.messages
@@ -203,12 +209,7 @@ async def completion(
         if eligible and not switch and (ui_return or payload.messages[-1].role == "user"):
             screen = await pilot_context(record.user_id, record.id)
             if screen and not screen.get("ready") and len(ui_history) <= client_ui.MAX_STEPS:
-                args = await client_ui.choose(
-                    payload.messages[latest_user_index(payload.messages)].content,
-                    screen["screen"], ui_history,
-                )
-                if args:
-                    ui_call = client_ui.tool_chunk(*ui_binding, len(ui_history), args)
+                planner_screen = screen["screen"]
         binding = VoiceBinding(record.id, record.user_id, record.thread_id, record.conversation_id)
         admission = await voice_store.admit_turn(
             binding,
@@ -216,7 +217,7 @@ async def completion(
             x_vita_turn,
             prefix,
             previous,
-            phase="control" if switch or ui_call else "utterance",
+            phase="control" if switch or planner_screen else "utterance",
         )
         if admission.action == "wait":
             admission = await voice_store.wait_for_turn(
@@ -233,6 +234,55 @@ async def completion(
     except TimeoutError as exc:
         raise HTTPException(status_code=503, detail="voice_turn_wait_timeout") from exc
 
+    async def deliver(turn: TurnAdmission, args: dict | None = None) -> StreamingResponse:
+        call = client_ui.tool_chunk(*ui_binding, len(ui_history), args) if args else None
+        return await _deliver_turn(
+            turn, record, payload, session, base_graph, request_started, switch, ui_history,
+            call, args.get("action") if args else None,
+        )
+
+    if not planner_screen or admission.action != "control":
+        return await deliver(admission)
+
+    async def planned_stream():
+        try:
+            await voice_store.check_current(admission)
+            if not ui_history:
+                lang = conversation_language(payload.messages, record.language)
+                ack = "One moment. " if lang == "en" else "Un momento. "
+                yield _chunk(admission.response_message_id, ack)
+                await voice_store.check_current(admission)
+            args = await client_ui.choose(
+                payload.messages[latest_user_index(payload.messages)].content,
+                planner_screen, ui_history,
+            )
+            if args:
+                await voice_store.check_current(admission)
+                response = await deliver(admission, args)
+            else:
+                response = await deliver(await voice_store.promote_control(admission))
+            async with aclosing(response.body_iterator) as stream:
+                async for chunk in stream:
+                    yield chunk
+        except (VoiceContextError, HTTPException, TimeoutError) as exc:
+            if str(exc) != "voice_turn_obsolete":
+                _log_failure("planner", exc)
+                yield 'data: {"error":{"code":"voice_turn_interrupted"}}\n\n'
+            yield "data: [DONE]\n\n"
+
+    return StreamingResponse(
+        planned_stream(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
+async def _deliver_turn(
+    admission: TurnAdmission, record: VitaVoiceSession, payload: CompletionRequest,
+    session, base_graph, request_started: float, switch: str | None,
+    ui_history: list, ui_call: dict | None, action: str | None,
+) -> StreamingResponse:
+    settings = get_settings()
+    session_id, ordinal = record.id, admission.ordinal
     logger.info("vita_voice_admission action=%s flags=%s", admission.action, admission.metadata)
 
     def obsolete_response():
@@ -289,7 +339,7 @@ async def completion(
                 secret=settings.vita_voice_context_secret, owner=record.user_id, session=record.id,
                 ordinal=ordinal, utterance=config["configurable"]["voice_user_text"],
                 started=request_started, history=ui_history, status=status, error=code,
-                action=args.get("action") if ui_call else None,
+                action=action,
                 events=collector.events if collector else (),
                 intent="language" if switch else None,
             )
