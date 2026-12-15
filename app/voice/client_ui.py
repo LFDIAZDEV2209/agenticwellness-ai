@@ -272,10 +272,10 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
             "steps": [],
             "tools": {},
         }
-    if not history and not pending and _review_request(text):
+    if not history and not pending and (goal := _review_goal(text)):
         # Solo observar. El dispositivo debe ofrecer el acceso libre en la vista actual.
-        order = Sequence(steps=[Operation(op="sos_open")]).expand()
-        return {**validated(order, text, {}), "screen": order.screen, "goal": "sos_open"}
+        order = Sequence(steps=[Operation(op=goal)]).expand()
+        return {**validated(order, text, {}), "screen": order.screen, "goal": goal}
     view = history[-1][1].get("view", {}) if history else {}
     if (
         not pending
@@ -401,10 +401,30 @@ _OPEN_SOS = re.compile(
 def _review_request(text: str) -> bool:
     """La corrección de la invocación de voz solo se aplica a abrir la revisión."""
     spoken = " ".join(re.findall(r"\w+", normalize(text)))
+    spoken = re.sub(r"\bopensos\b", "open sos", spoken)
     # El ASR inglés puede separar «Vi, Vita» o transcribirlo como «Why read a».
     # Admitir solo ese prefijo cerrado seguido de la orden íntegra, nunca un sufijo libre.
     spoken = re.sub(r"^(?:vi vita|why read a) (?=open sos\b)", "", spoken)
     return _OPEN_SOS.fullmatch(spoken) is not None
+
+
+def _review_goal(text: str) -> str | None:
+    """Conservar la intención, pero autorizar únicamente abrir la revisión del dock."""
+    if _review_request(text):
+        return "sos_open"
+    spoken = normalize(text).strip().rstrip(".!")
+    prefix = r"(?:(?:rapido|quickly|oye,? vita|vita),? )?"
+    if re.fullmatch(
+        prefix + r"(?:llamar? a emergencias(?: ya| ahora)?|call emergency services(?: now)?)",
+        spoken,
+    ):
+        return "sos_call"
+    # «envían» solo tras invocar a Vita, sin convertirlo en autorización de envío.
+    if re.fullmatch(r"oye,? vita,? envian una alerta sos", spoken):
+        return "sos_alert"
+    if re.fullmatch(prefix + r"(?:envia (?:una )?alerta sos|send (?:an? )?sos alert)", spoken):
+        return "sos_alert"
+    return None
 
 
 def _open_sos(history: list, view: dict) -> dict | None:
@@ -467,7 +487,7 @@ async def choose(text, screen, history, *, reply=None, english=False):
         return None
     try:
         if history:
-            if _review_request(text):
+            if _review_goal(text):
                 return _open_sos(history, view)
             resolved = resume(history, view, text=text)
             if resolved is not NotImplemented:
