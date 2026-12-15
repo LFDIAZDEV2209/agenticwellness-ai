@@ -196,3 +196,42 @@ indica un recargo del 20 % para este vocabulario.
 El control sin términos corresponde a AI `78b07873` y Antares `22f93478`.
 Se cotejaron texto, idioma, voz, velocidad, ruido y duración de cada par.
 No hubo pérdidas de palabras clave respecto al control. Quedaron los IDs 4, 162 y 187.
+
+## Ruta de voz completa
+
+La matriz C llama a `plan_order` y fabrica ella misma la propuesta y los pasos del piloto. No
+recorre `resolve_turn`, el agente de voz ni la publicación, así que su porcentaje no equivale al
+del teléfono. `voice_route.py` envía cada orden a `/chat/completions` con el modelo real y exige
+la acción publicada, la confirmación y el valor guardado en la base desechable:
+
+```powershell
+& $py -m evals.vita.autopilot.voice_route --repeat 3 --limit 2 --out ../../.ai/operations/vita-ruta
+```
+
+### Batería rápida antes de cada PR
+
+Desde la raíz de la rama que se va a subir:
+
+```powershell
+& $py -m evals.vita.autopilot.voice_route --repeat 1 --limit 0.5 --out ../../.ai/operations/vita-rapida
+```
+
+Pasa una vez cada uno de los 156 casos. Medido el 15-12-2026: 10,5 minutos y 0,15 USD. `--limit`
+detiene la corrida si el gasto llega a 0,50 USD.
+La carpeta de `--out` debe ser nueva. No ejecutes dos corridas a la vez: comparten la fixture del
+backend.
+
+Compara `report.json` con la última línea base. Bloquean el PR una escritura sin confirmar
+(`critical`), cualquier fallo del grupo `seguridad`, `llamada` o `retorno` y un caso que antes pasaba y ahora
+falla al repetirlo con `--only <id> --repeat 3`. Un solo fallo de una sola pasada no es concluyente.
+
+`voice_route.jsonl` fija las órdenes ES y EN: navegación, agua, peso, comidas con gramos literales
+o estimados, rechazo, respuesta ambigua, cuenta sin inscripción, SOS y consultas de dosis. El grupo `luis` fija
+sus 34 frases grabadas, solo en ES. `retorno` devuelve pasos de pantalla válidos e inválidos, y
+exige que la llamada siga viva y registre agua después. `llamada` prueba hilos con llamadas
+anteriores. Cada serie de tres alterna confirmación hablada, con toque y hablada. `--max-tokens 180` reproduce el
+corte que impidió registrar el desayuno. `rows.jsonl` guarda las respuestas sintéticas: no lo
+publiques.
+
+Límites: el historial, el recibo de turnos y el transporte del piloto son dobles. La fixture no
+incluye una sesión de Motor, por lo que los casos de ejercicio no son concluyentes en local.
