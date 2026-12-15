@@ -20,6 +20,7 @@ from app.history.service import history_service
 from app.vita.client import VitaAccessError, read_catalog
 from app.vita.locking import ThreadBusyError, thread_guard
 from app.voice.audio import archive_verified_audio
+from app.voice.language import is_silence
 from app.voice.store import VitaVoiceSession, VoiceContextError, voice_store
 
 MAX_TRANSCRIPT_BYTES = 1_000_000
@@ -69,6 +70,8 @@ def parse_transcript(payload: object, record: VitaVoiceSession) -> VerifiedTrans
         if len(text) > MAX_TEXT_CHARS:
             raise TranscriptUnavailableError("voice_transcript_text_limit")
         if row.get("ignored_as_backchannel") is True:
+            continue
+        if row["role"] == "user" and is_silence(text):
             continue
         if any(
             row.get(flag) is not None and type(row[flag]) is not bool
