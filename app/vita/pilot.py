@@ -163,8 +163,12 @@ async def pilot_exchange(
     except (TimeoutError, httpx.HTTPError, ValueError, VitaAccessError):
         logger.warning("vita_pilot_transport_unavailable")
         return None
-    if operation == "context" and status == 409 and isinstance(value, dict):
-        return {"lost": value.get("detail") == "VITA_PILOT_SESSION_LOST"}
+    if operation == "context":
+        # Con sesión vigente BACK siempre responde 200, aunque la pantalla no cambie. Un 204 es
+        # una sesión caducada o aún sin abrir, y el 409 propio, una que ya no se puede leer.
+        detail = value.get("detail") if isinstance(value, dict) else None
+        if status == 204 or (status == 409 and detail == "VITA_PILOT_SESSION_LOST"):
+            return {"lost": "absent" if status == 204 else "unreadable"}
     if status != 200 or not isinstance(value, dict):
         return None
     return value
@@ -175,16 +179,17 @@ async def pilot_context(
 ) -> dict[str, Any] | None:
     """Pantalla y revisión vigentes.
 
-    Con `reopening`, una sesión perdida se vuelve a leer una sola vez: la app la abre sola y la
-    orden en curso continúa sin repetirla.
+    Con `reopening`, una sesión perdida o caducada se vuelve a leer una sola vez: la app la
+    abre sola y la orden en curso continúa sin repetirla.
     """
     context = await pilot_exchange("context", user_id, {"sessionId": session})
-    if context and context.get("lost") is True:
-        if reopening:
-            await asyncio.sleep(REOPEN_WAIT)
-            context = await pilot_exchange("context", user_id, {"sessionId": session})
-        recovered = bool(context and context.get("lost") is None)
-        logger.warning("vita_pilot_session_lost retried=%s recovered=%s", reopening, recovered)
+    if reopening and context and (reason := context.get("lost")):
+        await asyncio.sleep(REOPEN_WAIT)
+        context = await pilot_exchange("context", user_id, {"sessionId": session})
+        logger.warning(
+            "vita_pilot_session_lost reason=%s recovered=%s",
+            reason, bool(context and "lost" not in context),
+        )
     if (
         context
         and context.get("planVersion") == 1

@@ -406,3 +406,28 @@ async def test_rejected_proposal_never_asks_to_confirm(voice, language, text, co
     spoken = await say(voice, text)
     assert reply in spoken and "onfirm" not in spoken
     assert not published(voice) and not voice.agent.prompts
+
+
+@pytest.mark.parametrize("lost", [
+    (204, None), (409, {"status": 409, "detail": "VITA_PILOT_SESSION_LOST"}),
+])
+async def test_order_continues_when_the_app_reopens_the_session(voice, monkeypatch, lost):
+    """Sesión caducada o ilegible: la orden navega sin que la persona la repita."""
+    from app.vita import pilot
+
+    reads = []
+
+    async def post_back(path, user_id, body, timeout):
+        reads.append(path)
+        if len(reads) == 1:
+            return lost
+        return 200, {"screen": "home", "revision": 1, "planVersion": 1}
+
+    monkeypatch.setattr(pilot, "_post", post_back)
+    monkeypatch.setattr(pilot, "REOPEN_WAIT", 0)
+    monkeypatch.setattr(vita_voice, "pilot_context", pilot.pilot_context)
+    plan(voice, ("wellness-plan", ""))
+    assert "Voy a abrir esa pantalla." in await say(voice, "Llévame a mi plan")
+    assert published(voice) == [[{"type": "navigate", "destination": "wellness-plan"}]]
+    # Pérdida, única relectura y la lectura habitual antes de publicar.
+    assert reads == ["pilot/context"] * 3

@@ -125,14 +125,19 @@ async def test_context_is_minimal(monkeypatch):
         (["lost", "lost", "open"], True, 2, False),  # Una sola repetición.
         (["lost", "open"], False, 1, False),
         (["conflict", "open"], True, 1, False),
-        (["missing", "open"], True, 1, False),
+        (["absent", "open"], True, 2, True),  # Caducada: BACK responde 204, no 409.
+        (["absent", "absent", "open"], True, 2, False),
+        (["absent", "open"], False, 1, False),
+        (["disabled", "open"], True, 1, False),
+        (["open"], True, 1, True),  # Pantalla sin cambios: ni espera ni relee.
     ],
 )
 async def test_lost_session_is_read_again_only_once(monkeypatch, replies, reopening, calls, found):
     bodies = {
         "lost": (409, {"status": 409, "detail": "VITA_PILOT_SESSION_LOST"}),
         "conflict": (409, {"status": 409, "detail": "VITA_PILOT_STALE"}),
-        "missing": (204, None),
+        "absent": (204, None),
+        "disabled": (404, None),
         "open": (200, {"screen": "home", "revision": 1, "planVersion": 1}),
     }
     seen = []
