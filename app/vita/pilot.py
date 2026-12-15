@@ -12,7 +12,7 @@ from langchain_core.messages import ToolMessage
 from langchain_core.tools import tool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from app.observability.voice_capture import pilot_unavailable
+from app.observability.voice_capture import pilot_unavailable, step_sent
 from app.vita.client import VitaAccessError, _post
 
 logger = logging.getLogger(__name__)
@@ -176,6 +176,8 @@ async def pilot_exchange(
         pilot_unavailable("upstream_error")
     if status != 200 or not isinstance(value, dict):
         return None
+    if operation == "publish":
+        step_sent("published")
     return value
 
 

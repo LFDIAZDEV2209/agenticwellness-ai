@@ -111,6 +111,28 @@
       "reasons": ["decrypt", "store", "transport", "upstream_error", "unknown"]
     },
     "capture": { "sources": ["ai", "api"], "ok": [], "fail": ["lost"] },
+    "route": {
+      "sources": ["ai"],
+      "ok": [
+        "general",
+        "capability",
+        "service_fast_path",
+        "catalog_rule",
+        "continuity",
+        "structured_classifier",
+        "clarification",
+        "explicit",
+        "other"
+      ],
+      "fail": [],
+      "reasons": ["pilot", "no_pilot", "unknown"]
+    },
+    "lookup": {
+      "sources": ["ai"],
+      "ok": ["knowledge", "personal_read", "capture", "other"],
+      "fail": []
+    },
+    "step": { "sources": ["ai"], "ok": ["screen", "screen_look", "published"], "fail": [] },
     "first_token": { "sources": ["ai"], "ok": ["spoken"], "fail": [] },
     "answer": {
       "sources": ["ai"],

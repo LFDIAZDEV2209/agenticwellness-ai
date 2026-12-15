@@ -312,6 +312,7 @@ async def persist_turn(
             error_code=trace.error_code,
             first_token_ms=trace.first_token_ms,
             latency_ms=trace.latency_ms,
+            tools=[event.name for event in trace.events if event.kind == "tool"],
         )
     logger.info("vita_turn %s", json.dumps(trace.to_log(), ensure_ascii=False))
     from app.db.models import VitaTurn, VitaTurnEvent

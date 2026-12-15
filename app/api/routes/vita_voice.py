@@ -27,7 +27,13 @@ from app.observability.turn_trace import (
     error_code,
     persist_turn,
 )
-from app.observability.voice_capture import CapturedVoiceRoute, turn_admitted, ui_return_rejected
+from app.observability.voice_capture import (
+    CapturedVoiceRoute,
+    step_sent,
+    turn_admitted,
+    turn_routed,
+    ui_return_rejected,
+)
 from app.safety.vita_delivery import classify_output, fallback_text, fingerprint, safety_reason
 from app.vita.capture import bare_confirmation, has_pending_proposals
 from app.vita.client import VitaAccessError, read_catalog
@@ -619,6 +625,7 @@ async def _deliver_turn(
                             "vita_ui_step index=%d elapsed_ms=%d",
                             len(ui_history), (time.perf_counter() - request_started) * 1000,
                         )
+                        step_sent(action)
                     yield f"data: {json.dumps(data)}\n\n"
                     data["choices"] = [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]
                     yield f"data: {json.dumps(data)}\n\n"
@@ -920,6 +927,7 @@ async def _deliver_turn(
                         else "failed",
                         failure or "voice_turn_interrupted",
                     )
+            turn_routed(turn.reason, pilot=bool(pilot))
             logger.info(
                 "vita_voice_turn agent=%s version=%s reason=%s "
                 "first_token_ms=%s duration_ms=%s status=%s tools=%s source_count=%s "

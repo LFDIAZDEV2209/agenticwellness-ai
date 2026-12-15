@@ -50,6 +50,7 @@ async def test_turno_completo(rig, saved):  # noqa: F811
         ("admission", "run", None),
         ("first_token", "spoken", None),
         ("answer", "completed", None),
+        ("route", "explicit", "no_pilot"),
     ]
     assert (batch["ordinal"], batch["providerTurn"], batch["release"]) == (1, 1, "003bbc7")
     assert "Hola" not in str(batch) and "Respuesta" not in str(batch)
@@ -247,3 +248,63 @@ async def test_lo_perdido_se_cuenta_cuando_la_base_vuelve(saved, monkeypatch):
     assert [len(batch["events"]) for batch in saved] == [2, 1, 2]
     assert stages(saved[1]) == [("capture", "lost", None)]
     assert saved[1]["events"][0]["amount"] == 4
+
+
+async def test_paso_de_pantalla_enviado(rig, ui_call, saved):  # noqa: F811
+    """Mirar la pantalla no cumple la orden, así que no se confunde con actuar."""
+    await ui_call()
+    await settle()
+    assert ("step", "screen_look", None) in stages(saved[0])
+
+
+@pytest.mark.parametrize(
+    "mark,expected",
+    [
+        (lambda: voice_capture.step_sent("scroll"), [("step", "screen", None)]),
+        (lambda: voice_capture.step_sent("published"), [("step", "published", None)]),
+        (
+            lambda: voice_capture.turn_routed("general", pilot=True),
+            [("route", "general", "pilot")],
+        ),
+        (
+            lambda: voice_capture.turn_routed(PHRASE, pilot=False),
+            [("route", "other", "no_pilot")],
+        ),
+        (
+            lambda: voice_capture.turn_closed(
+                status="completed",
+                error_code=None,
+                first_token_ms=None,
+                latency_ms=1,
+                tools=["retrieve_knowledge", "get_my_vitals", "get_my_medications", "record_meal"],
+            ),
+            [
+                ("lookup", "capture", None),
+                ("lookup", "knowledge", None),
+                ("lookup", "personal_read", None),
+                ("answer", "completed", None),
+            ],
+        ),
+    ],
+)
+def test_como_se_resolvio_la_orden(mark, expected):
+    capture = voice_capture.TurnCapture("token", 1)
+    reset = voice_capture._current.set(capture)
+    try:
+        mark()
+    finally:
+        voice_capture._current.reset(reset)
+    assert stages({"sessionToken": "token", "events": capture._events}) == expected
+    assert PHRASE not in str(capture._events) and "vitals" not in str(capture._events)
+
+
+@pytest.mark.parametrize("status,published", [(200, True), (409, False)])
+async def test_plan_publicado_solo_si_la_api_lo_acepta(monkeypatch, status, published):
+    monkeypatch.setattr(pilot, "_post", AsyncMock(return_value=(status, {"revision": 2})))
+    capture = voice_capture.TurnCapture("token", 1)
+    reset = voice_capture._current.set(capture)
+    try:
+        await pilot.pilot_exchange("publish", "user", {})
+    finally:
+        voice_capture._current.reset(reset)
+    assert [e["code"] for e in capture._events] == (["published"] if published else [])

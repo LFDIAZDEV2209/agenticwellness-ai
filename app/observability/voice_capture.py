@@ -11,7 +11,7 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import AsyncIterator, Callable, Coroutine
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterable
 from contextvars import ContextVar
 from typing import Any
 from uuid import uuid4
@@ -22,6 +22,7 @@ from fastapi.routing import APIRoute
 
 from app.core.config import get_settings
 from app.observability.voice_events import STAGES, record_ai_events
+from app.vita.capture import VITA_CAPTURE_TOOL_NAMES
 
 logger = logging.getLogger(__name__)
 
@@ -155,13 +156,46 @@ def pilot_unavailable(reason: str) -> None:
         capture.mark("pilot_context", "unavailable", reason=reason)
 
 
+def turn_routed(reason: str, *, pilot: bool) -> None:
+    """Por qué ruta se resolvió el turno y si el teléfono podía mover la pantalla."""
+    if capture := _current.get():
+        code = reason if reason in STAGES["route"]["ok"] else "other"
+        capture.mark("route", code, reason="pilot" if pilot else "no_pilot")
+
+
+def step_sent(action: str | None) -> None:
+    """Paso enviado al teléfono. Mirar la pantalla no cumple una orden: se cuenta aparte."""
+    if capture := _current.get():
+        if action == "published":
+            code = action
+        else:
+            code = "screen_look" if action in {"observe", "read"} else "screen"
+        capture.mark("step", code)
+
+
+def _lookup_kind(tool: str) -> str:
+    """Clase de herramienta. Su nombre diría qué dato de salud se consultó."""
+    if tool == "retrieve_knowledge":
+        return "knowledge"
+    if tool.startswith(("get_my_", "list_my_", "read_my_", "get_patient_")):
+        return "personal_read"
+    return "capture" if tool in VITA_CAPTURE_TOOL_NAMES else "other"
+
+
 def turn_closed(
-    *, status: str, error_code: str | None, first_token_ms: int | None, latency_ms: int
+    *,
+    status: str,
+    error_code: str | None,
+    first_token_ms: int | None,
+    latency_ms: int,
+    tools: Iterable[str] = (),
 ) -> None:
     """Cierre del turno según su traza. Fuera de una petición de voz no hace nada."""
     if capture := _current.get():
         if first_token_ms is not None:
             capture.mark("first_token", "spoken", elapsed_ms=first_token_ms)
+        for kind in sorted({_lookup_kind(tool) for tool in tools}):
+            capture.mark("lookup", kind)
         reason = "clinical_guard" if error_code in _CLINICAL else error_code
         capture.mark("answer", status, reason=reason, elapsed_ms=latency_ms)
 
