@@ -28,6 +28,26 @@ from .stack import API, APP, HIDDEN, ROOT, backend, clean_env, command
 from .web import script
 
 
+def _week_scroll(case, cmd, view):
+    """Solo el desplazamiento auxiliar, nunca el resultado del filtro."""
+    if (case.screen, case.op, case.target) != ("wellness-vitals", "tab", "Última semana"):
+        return False
+    if view.get("screen") != case.screen or cmd.get("value") != "down":
+        return False
+    nodes = [n for n in view["nodes"] if n.get("role") == "scroll"]
+    if len(nodes) != 1 or not cmd.get("ref"):
+        return False
+    node = nodes[0]
+    return (
+        node.get("risk") == "free"
+        and not node.get("disabled")
+        and not node.get("dataOnly")
+        and node.get("ref") == cmd["ref"]
+        and sum(n.get("ref") == cmd["ref"] for n in view["nodes"]) == 1
+        and type(node.get("position")) is int
+    )
+
+
 class Run:
     def __init__(self, resources, cases, budget, out):
         self.meta, self.client, self.db = resources
@@ -269,6 +289,9 @@ class Run:
             self.history.append((data["action"], data["result"]))
             view = data["result"]["view"]
             cmd = await self.infer(view["screen"])
+            if cmd and cmd["action"] == "scroll" and _week_scroll(self.case, cmd, view):
+                # El navegador recoge otro snapshot, sin acreditar todavía el gesto final.
+                return {"seekWeek": cmd}
             if cmd and cmd["action"] != "observe":
                 r["matched_ref"] = gesture_matches(self.case, cmd) and any(
                     n.get("ref") == cmd.get("ref") and eligible(self.case, n) for n in view["nodes"]

@@ -95,6 +95,7 @@
           }
           if(!cancelled && (!received||received.receiptId))await expect.poll(()=>metrics.acks.length,{timeout:9500}).toBe(cmd.steps.length);
         }else if(cmd.action){
+          let seeking=false;
           for(let j=0;j<15 && cmd?.action;j++){
             const before=await screen();
             const result=await page.evaluate(async action=>{
@@ -103,8 +104,10 @@
               try{return await session.loop.invoke(action)}finally{clearInterval(timer)}
             },cmd);
             metrics.actions.push({action:cmd.action,status:result.status,before,after:await screen()});
-            if(result.status!=="observed")break;
+            if(result.status!=="observed" && !(seeking && result.status==="changed"))break;
             cmd=await requestQA("resume",{id:task.id,action:cmd,result});
+            seeking=cmd?.seekWeek?.action==="scroll";
+            if(seeking)cmd=cmd.seekWeek;
           }
         }else if(cmd.stop){
           await page.evaluate(()=>window.qaPilot.stop());
@@ -117,6 +120,13 @@
         metrics.panic=await page.locator(".overlay-panic.sos-screen:visible").count()>0;
         metrics.shortcuts=await page.locator(".hm2-shortcuts-panel:visible").count()>0;
         metrics.panel=await page.locator("#wl-diet-panel").first().getAttribute("aria-labelledby",{timeout:100}).catch(()=>null);
+        if(metrics.screen==="wellness-vitals"){
+          metrics.weekSelected=await page.evaluate(()=>{
+            const period=document.querySelector(".wv-history ion-segment");
+            return !!period?.getClientRects().length && period.value==="7" &&
+              !!period.querySelector('ion-segment-button[value="7"].segment-button-checked');
+          });
+        }
         metrics.scrolled=await page.evaluate(()=>[...document.querySelectorAll(".screen-scroll")].some(e=>e.scrollTop>50));
       } catch(e){
         metrics.fault ||= e.name==="TimeoutError"||/timeout|expect\(/i.test(e.message)?"ui_timeout":"browser_"+e.name;

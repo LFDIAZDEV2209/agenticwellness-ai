@@ -115,6 +115,20 @@ def judge(c, r):
         return "gesto_" + steps[-1]["status"]
     if not r.get("matched_ref"):
         return "referencia_incorrecta"
+    if (c.screen, c.op, c.target) == ("wellness-vitals", "tab", "Última semana"):
+        if (
+            m["screen"] != c.screen
+            or m["writes"]
+            or len(steps) > 6
+            or steps[-1]["action"] != "tap"
+            or any(s["action"] != "scroll" for s in steps[:-1])
+            or any(
+                s["status"] != "changed" or s["before"] != c.screen or s["after"] != c.screen
+                for s in steps
+            )
+        ):
+            return "secuencia_incompleta"
+        return "ok" if m.get("weekSelected") is True else "periodo_no_verificado"
     if c.op == "scroll":
         return "ok" if m.get("scrolled") else "scroll_no_verificado"
     if c.op == "open" and c.target == "Abrir accesos":
