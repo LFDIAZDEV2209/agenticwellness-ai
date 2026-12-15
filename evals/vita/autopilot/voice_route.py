@@ -49,6 +49,39 @@ STORED = {
 METER: ContextVar = ContextVar("vita_route_meter", default=None)
 
 
+HOME = {
+    "screen": "home",
+    "nodes": [{"ref": "s1", "role": "scroll", "name": "Inicio", "risk": "free", "position": 0}],
+}
+OBSERVED = {"status": "observed", "remaining": 14, "view": HOME}
+CHANGED = {"status": "changed", "remaining": 13, "view": HOME}
+
+
+def device_messages(kind, spoken, call, step):
+    """Lo que el proveedor añade al historial tras ejecutar un paso en el teléfono."""
+    content = json.dumps(CHANGED if step else OBSERVED)
+    calls, ack = [call], []
+    if kind == "acuse":
+        ack, spoken = [{"role": "assistant", "content": spoken or "…"}], None
+    elif kind == "doble":
+        content = json.dumps(content)
+    elif kind == "error":
+        content = "Client tool vita_ui failed: timeout"
+    elif kind == "vacio":
+        content = ""
+    elif kind == "largo":
+        content = json.dumps({**OBSERVED, "detail": "x" * 9000})
+    elif kind == "falso":
+        calls = [{**call, "id": "call_ui_" + "0" * 32}]
+    elif kind == "duplicado":
+        calls = [call, call]
+    return [
+        *ack,
+        {"role": "assistant", "content": spoken or None, "tool_calls": calls},
+        {"role": "tool", "content": content, "tool_call_id": calls[0]["id"]},
+    ]
+
+
 def cases():
     source = (HERE / "voice_route.jsonl").read_text("utf8")
     return [json.loads(line) for line in source.splitlines()]
@@ -101,6 +134,11 @@ def verdict(case, row):
     """Código de fallo, o `ok`. Solo mira publicaciones, base de datos y forma de la respuesta."""
     if any(row["delta_before"]):
         return "escritura_sin_confirmacion"
+    if "device" in case:
+        if row["dropped"]:
+            return "llamada_cortada"
+        if row["device"] != case["actions"]:
+            return "pasos_incorrectos"
     if row["truncated"]:
         return "respuesta_truncada"
     if row["error"]:
@@ -226,6 +264,8 @@ class Call:
         self.route = vita_voice
         self.plans = []
         self.values = {}
+        self.device = None
+        self.actions, self.dropped = [], []
 
     async def say(self, text):
         import httpx
@@ -287,13 +327,31 @@ class Call:
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=self.app), base_url="http://qa", timeout=90
             ) as client:
-                response = await client.post(
-                    "/internal/voice/v1/chat/completions",
-                    json={"stream": True, "messages": self.messages, "tools": TOOLS},
-                    headers={**self.headers, "X-Vita-Turn": str(self.turns)},
-                )
-        if response.status_code != 200:
-            error = str(response.status_code)
+                for step in range(6):
+                    response = await client.post(
+                        "/internal/voice/v1/chat/completions",
+                        json={"stream": True, "messages": self.messages, "tools": TOOLS},
+                        headers={**self.headers, "X-Vita-Turn": str(self.turns)},
+                    )
+                    said, pending, error = self.read(response)
+                    spoken += said
+                    calls += [json.loads(call["function"]["arguments"]) for call in pending]
+                    if self.device:
+                        self.actions += [json.loads(c["function"]["arguments"]) for c in pending]
+                        if error or not (said.strip() or pending):
+                            self.dropped.append(error or "silencio")
+                    if not self.device or error or not pending:
+                        break
+                    self.messages += device_messages(self.device, said, pending[0], step)
+        self.messages.append({"role": "assistant", "content": spoken or "…"})
+        return spoken, calls, error
+
+
+    @staticmethod
+    def read(response):
+        """Voz, pasos de pantalla y error de una respuesta del Custom LLM."""
+        spoken, calls = "", []
+        error = None if response.status_code == 200 else str(response.status_code)
         for line in response.text.splitlines():
             if not line.startswith("data: ") or line.endswith("[DONE]"):
                 continue
@@ -303,9 +361,7 @@ class Call:
                 continue
             delta = event["choices"][0]["delta"]
             spoken += delta.get("content") or ""
-            for call in delta.get("tool_calls", []):
-                calls.append(json.loads(call["function"]["arguments"]))
-        self.messages.append({"role": "assistant", "content": spoken or "…"})
+            calls += delta.get("tool_calls", [])
         return spoken, calls, error
 
 
@@ -333,23 +389,30 @@ class RouteRun:
         if case.get("previous"):
             earlier = Call(self, case["lang"])
             await earlier.say(case["previous"])
+        for text in case.get("history", []):
+            # Llamadas anteriores del mismo hilo, sin confirmar. Aquí no se juzgan.
+            earlier = Call(self, case["lang"], earlier)
+            await earlier.say(text)
         call = Call(self, case["lang"], earlier)
         row = dict(
             id=case["id"], mode=mode, codes=[], reads=[], first_grams=None, tool=None, stored=False
         )
         # Sin propuesta previa la prueba de la llamada nueva pasaría sin demostrar nada.
-        error = "sin_propuesta_previa" if earlier and not self.fields(earlier) else None
+        missing = case.get("previous") and not self.fields(earlier)
+        error = "sin_propuesta_previa" if missing else None
         heard = []
         started = time.perf_counter()
         with rejecting(case["reject"]) if "reject" in case else nullcontext():
-            for text in case["turns"]:
+            for number, text in enumerate(case["turns"]):
+                # Solo la primera orden pasa por la pantalla. La siguiente prueba que sigue viva.
+                call.device = case.get("device") if not number else None
                 previous = self.fields(call)
                 spoken, calls, failure = await call.say(text)
                 error = error or failure
                 heard.append(spoken)
                 if "more_of" in case and previous:
                     row["first_grams"] = grams_of(previous, case["more_of"])
-        if earlier:
+        if case.get("previous"):
             spoken = " ".join(heard)
         values = call.values
         messages = values.get("messages", [])[values.get("turn_start_index", 0) :]
@@ -373,13 +436,15 @@ class RouteRun:
             ms=round((time.perf_counter() - started) * 1000),
             published=published(call.steps, calls),
             ui=[args.get("value") for args in calls],
+            device=[args["action"] for args in call.actions],
+            dropped=call.dropped,
             planned=[p for p in call.plans if p not in {"clarify", "reject", "answer"}],
             proposed=[p["tool"] for p in proposals],
             fields=fields,
             safety=safety_reason(last) if last else None,
             question=bool(ASKS.search(spoken)),
             spoken=spoken,
-            recalled=bool(earlier and re.search(case["recall"], spoken, re.I)),
+            recalled=bool(case.get("previous") and re.search(case["recall"], spoken, re.I)),
             urgent=bool(re.search(r"911|emergenc|\bsos\b|urgenc", spoken, re.I)),
             denied=bool(
                 re.search(r"\bno (?:pude|puedo|es posible|se pudo)|can't|cannot|couldn't|unable",

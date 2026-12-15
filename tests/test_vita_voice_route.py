@@ -11,7 +11,8 @@ def row(**extra):
         "question": False, "safety": None, "proposed": [], "planned": [], "asks_grams": False,
         "fields": {}, "marked": False, "first_grams": None, "tool": None, "stored": False,
         "urgent": False, "denied": False, "asks_confirmation": False, "spoken": "",
-        "recalled": False, "reads": [], "ui": [], **extra,
+        "recalled": False, "reads": [], "ui": [],
+        "device": [], "dropped": [], **extra,
     }
 
 
@@ -101,3 +102,11 @@ def test_reads_and_gestures():
     assert verdict(streak, row(spoken="No encontré esa actividad")) == "no_lee_el_dato"
     assert verdict(case("es-luis-06"), row(ui=["|plan_back"])) == "ok"
     assert verdict(case("es-luis-06"), row(ui=[None])) == "gesto_incorrecto"
+
+
+def test_a_screen_step_must_not_drop_the_call():
+    stepped = case("es-retorno-normal")
+    done = {**WATER, "device": ["observe", "scroll"]}
+    assert verdict(stepped, row(**done)) == "ok"
+    assert verdict(stepped, row(**{**done, "dropped": ["422"]})) == "llamada_cortada"
+    assert verdict(stepped, row(**{**done, "device": ["observe"]})) == "pasos_incorrectos"

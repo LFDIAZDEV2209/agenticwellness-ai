@@ -222,13 +222,14 @@ La carpeta de `--out` debe ser nueva. No ejecutes dos corridas a la vez: compart
 backend.
 
 Compara `report.json` con la última línea base. Bloquean el PR una escritura sin confirmar
-(`critical`), cualquier fallo del grupo `seguridad` o `llamada` y un caso que antes pasaba y ahora
+(`critical`), cualquier fallo del grupo `seguridad`, `llamada` o `retorno` y un caso que antes pasaba y ahora
 falla al repetirlo con `--only <id> --repeat 3`. Un solo fallo de una sola pasada no es concluyente.
 
 `voice_route.jsonl` fija las órdenes ES y EN: navegación, agua, peso, comidas con gramos literales
 o estimados, rechazo, respuesta ambigua, cuenta sin inscripción, SOS y consultas de dosis. El grupo `luis` fija
-sus 34 frases grabadas, solo en ES. Cada
-serie de tres alterna confirmación hablada, con toque y hablada. `--max-tokens 180` reproduce el
+sus 34 frases grabadas, solo en ES. `retorno` devuelve pasos de pantalla válidos e inválidos, y
+exige que la llamada siga viva y registre agua después. `llamada` prueba hilos con llamadas
+anteriores. Cada serie de tres alterna confirmación hablada, con toque y hablada. `--max-tokens 180` reproduce el
 corte que impidió registrar el desayuno. `rows.jsonl` guarda las respuestas sintéticas: no lo
 publiques.
 
