@@ -11,6 +11,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
 from app.safety.activity import unverified_activity
 from app.safety.motor_evidence import motor_values
+from app.vita.dose_name import named_intake
 from app.vita.routing import headache_report
 
 SAFETY_KEY = "vita_delivery_safety"
@@ -247,6 +248,74 @@ _TAKEN_REPORT = re.compile(
     r"(?:pill|medication|dose)(?: of \d+(?:[.,]\d+)?\s*mg)?(?: today)?)[.!]?"
 )
 
+# Gramática cerrada de registros sobre una toma ya pautada: tomada, omitida o pospuesta.
+# Siempre frase completa. Una cantidad, un nombre libre, una pregunta o un verbo de cambio
+# no encajan y siguen bloqueados.
+_HOUR_ES = (
+    r"(?:[01]?\d|2[0-3])(?::[0-5]\d)?|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|"
+    r"once|doce"
+)
+_HOUR_EN = (
+    r"(?:[01]?\d|2[0-3])(?::[0-5]\d)?|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve"
+)
+_WHEN_ES = (
+    rf"(?: (?:(?:de|a|por|en) la (?:manana|tarde|noche|madrugada)|del (?:mediodia|desayuno|"
+    rf"almuerzo)|(?:de |del )?(?:hoy|ayer|anoche|dia)|(?:de|a) las? (?:{_HOUR_ES})"
+    rf"(?: y (?:media|cuarto))?(?: ?[ap]\.?m\.?)?)){{0,3}}"
+)
+_WHEN_EN = (
+    rf"(?: (?:in the (?:morning|afternoon|evening)|at (?:night|noon)|today|yesterday|"
+    rf"this (?:morning|afternoon|evening)|last night|tonight|at (?:{_HOUR_EN})"
+    rf"(?: ?[ap]\.?m\.?| o'?clock)?)){{0,3}}"
+)
+_ITEM_ES = rf"(?:(?:la|mi|una|esta|esa) )?(?:pastilla|dosis|toma){_WHEN_ES}"
+_ITEM_EN = (
+    rf"(?:(?:the|my|a|this|that) )?(?:(?:morning|noon|afternoon|evening|night|last|"
+    rf"(?:{_HOUR_EN})(?: ?[ap]\.?m\.?| o'?clock)?) )?(?:pill|dose){_WHEN_EN}"
+)
+_LOG_ES = r"(?:registra|registrame|anota|anotame|apunta|apuntame|marca|indica)"
+_LOG_EN = r"(?:record|log|note|mark|register)"
+_DELAY_ES = r"(?:(?:15|quince|30|treinta|60|sesenta) minutos|media hora|(?:una|1) hora)"
+_DELAY_EN = (
+    r"(?:(?:15|fifteen|30|thirty|60|sixty) minutes|half an hour|(?:an|one|1) hour)"
+)
+_DOSE_REPORTS = (
+    rf"(?:{_LOG_ES} que )?(?:hoy )?(?:ya )?(?:hoy )?(?:me )?"
+    rf"(?:tome|omiti|salte|olvide(?: tomar)?|no tome) {_ITEM_ES}",
+    rf"(?:no )?(?:{_LOG_ES}|marques) {_ITEM_ES}(?: como (?:tomada|omitida|saltada))?",
+    rf"(?:no )?(?:{_LOG_ES}|marques) como (?:tomada|omitida|saltada) {_ITEM_ES}",
+    rf"(?:pospon|posponer|posponme|aplaza|aplazar) (?:el (?:aviso|recordatorio) de )?{_ITEM_ES}"
+    rf"(?: (?:por |en )?{_DELAY_ES})?",
+    rf"(?:{_LOG_EN} (?:that )?)?i (?:already |just )?"
+    rf"(?:took|skipped|missed|forgot(?: to take)?|did(?: not|n't) take) {_ITEM_EN}",
+    rf"(?:do(?: not|n't) )?{_LOG_EN} {_ITEM_EN}(?: (?:as )?(?:taken|skipped|missed))?",
+    rf"(?:snooze|postpone) (?:the reminder for )?{_ITEM_EN}(?: (?:for |by )?{_DELAY_EN})?",
+)
+# Leer la hora de la propia pauta y operar el control ya visible no piden una indicación.
+_DOSE_SCREEN = (
+    r"(?:a que hora|cuando) (?:es|me toca) (?:mi|la) (?:proxima|siguiente) dosis",
+    r"(?:when|what time) is my next dose",
+    r"(?:toca|pulsa) posponer dosis|(?:tap|press) snooze dose",
+    r"(?:deja|escribe|pon) (?:un|una|uno|dos|tres|[1-9]) en el campo de dosis",
+    r"(?:draft|type|put|write) (?:an? )?(?:one|two|three|[1-9]) in the dose field",
+)
+_DOSE_ALLOWED = re.compile(
+    r"(?:(?:vita|hola|hey|ok|yeah|si|por favor|please)[, ]+)*"
+    rf"(?:{'|'.join((*_DOSE_REPORTS, *_DOSE_SCREEN))})(?:[, ]+(?:por favor|please))?[.!]?"
+)
+_DOSE_QUESTION = re.compile(
+    r"\u00bf?(?:a que hora|cuando|when|what time) (?:es|me toca|is) "
+    r"(?:mi|la|my) (?:proxima |siguiente |next )(?:dosis|dose)\?"
+    r"|\u00bf?cual registro de esa dosis dices\?|which record of that dose do you mean\?"
+)
+# En inglés la respuesta de Vita sí nombra «dose» al leer la pauta. Solo se protege la entrada.
+_DOSE_EN = re.compile(r"\bdoses?\b")
+_DOSE_AMOUNT = re.compile(
+    r"\b(?:dobles?|triples?|extras?|otr[ao]s?|media|mitad|demasiad\w*|double|triple|another|"
+    r"half|twice|too)\b"
+)
+
 
 def protected_input_reason(text: str, previous_text: str = "") -> str | None:
     normalized = _normalize(text)
@@ -259,9 +328,15 @@ def protected_input_reason(text: str, previous_text: str = "") -> str | None:
         return _emergency_reason(normalized, previous_text)
     # Solo una declaración pasada completa. Una pregunta o indicación adicional
     # no hereda la excepción. La salida sigue prohibiendo cualquier dosis.
-    if _TAKEN_REPORT.fullmatch(normalized):
+    if (
+        _TAKEN_REPORT.fullmatch(normalized)
+        or _DOSE_ALLOWED.fullmatch(normalized)
+        or _DOSE_QUESTION.fullmatch(normalized)
+        # El nombre solo se busca entre los tratamientos autorizados del titular.
+        or (named_intake(text) and not _DOSE_AMOUNT.search(normalized))
+    ):
         return None
-    if CLINICAL_TOPICS.search(normalized) or (
+    if CLINICAL_TOPICS.search(normalized) or _DOSE_EN.search(normalized) or (
         _MEDICINE.search(normalized)
         and (_DOSE.search(normalized) or _MEDICATION_SCHEDULE.search(normalized))
     ):
