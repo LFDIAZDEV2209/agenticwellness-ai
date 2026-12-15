@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.core.config import get_settings
 from app.llm.factory import get_chat_model
+from app.safety.provider_privacy import redact_text
 from app.safety.vita_delivery import protected_input_reason
 from app.vita.routing import capture_query
 from app.voice.language import latest_user_index
@@ -102,27 +103,63 @@ def chain(messages, binding=None):
     return history
 
 
+def control_view(view: dict) -> dict:
+    """Proyecta semántica de interfaz. Omite identificadores, texto privado y valores."""
+    controls = []
+    for node in view.get("nodes", []):
+        if not isinstance(node, dict) or node.get("dataOnly") or node.get("risk") == "blocked":
+            continue
+        label = node.get("name", "")
+        if not isinstance(label, str) or label in ("[contenido externo]", "[restringido]"):
+            continue
+        controls.append(
+            {
+                "ref": node.get("ref"),
+                "role": node.get("role"),
+                "risk": node.get("risk"),
+                "label": redact_text(label[:52]),
+            }
+        )
+    result = {"controls": controls}
+    context = view.get("contextDataOnly")
+    if isinstance(context, str):
+        result["contextDataOnly"] = redact_text(context[:384])
+    return result
+
+
 async def plan_order(text: str, screen: str, history: list) -> dict:
     """Interfaz común de voz y evaluación. Propaga errores del proveedor y del contrato."""
     view = history[-1][1].get("view", {}) if history else {}
-    if (not isinstance(view,dict) or not isinstance(view.get("nodes",[]),list)
-            or len(json.dumps(view,ensure_ascii=False).encode())>3200):
+    if (
+        not isinstance(view, dict)
+        or not isinstance(view.get("nodes", []), list)
+        or len(json.dumps(view, ensure_ascii=False).encode()) > 3200
+    ):
         raise ValueError("invalid_snapshot")
     settings = get_settings()
-    model = get_chat_model(model=settings.vita_voice_model or None,temperature=None)
-    prefix = SystemMessage(content=[{"type":"text", "text":SYSTEM,
-                                     "cache_control":{"type":"ephemeral"}}])
-    request = HumanMessage(content=json.dumps({
-        "orden":text, "pantalla":screen, "vista_no_confiable":view,
-        "gestos":[a["action"] for a,_ in history][-15:],
-    },ensure_ascii=False,separators=(",",":")))
-    async with asyncio.timeout(6):
-        result=await model.with_structured_output(Order,method="json_schema").ainvoke(
-            [prefix,request]
+    model = get_chat_model(model=settings.vita_voice_model or None, temperature=None)
+    prefix = SystemMessage(
+        content=[{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}]
+    )
+    request = HumanMessage(
+        content=json.dumps(
+            {
+                "orden": text,
+                "pantalla": screen,
+                "vista_no_confiable": control_view(view),
+                "gestos": [a["action"] for a, _ in history][-15:],
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
         )
-    if not isinstance(result,Order):
+    )
+    async with asyncio.timeout(6):
+        result = await model.with_structured_output(Order, method="json_schema").ainvoke(
+            [prefix, request]
+        )
+    if not isinstance(result, Order):
         raise ValueError("invalid_plan")
-    return validated(result,text,view)
+    return validated(result, text, view)
 
 
 async def choose(text, screen, history):
@@ -142,7 +179,7 @@ async def choose(text, screen, history):
     elif protected_input_reason(text) or capture_query(text):
         return None
     try:
-        result = await plan_order(text,screen,history)
+        result = await plan_order(text, screen, history)
         return result["choice"]
     except (TimeoutError, ValidationError, ValueError, KeyError):
         logger.warning("vita_ui_choice_invalid")
