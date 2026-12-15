@@ -402,6 +402,10 @@ async def _run_call_with_policy(
     attempts = spec.retries + 1 if spec.idempotent else 1
     if call["name"] == "record_meal" and call["args"].get("photo") and timeout_cap == 3:
         timeout_cap = spec.deadline_seconds
+    if call["name"] == "confirm_capture" and timeout_cap == 3:
+        # La escritura y su reintento (2,5 s cada uno) caben en su plazo propio; con el
+        # tope general de 3 s el reintento se cortaba y Vita no sabía si había guardado.
+        timeout_cap = spec.deadline_seconds
     expires = asyncio.get_running_loop().time() + min(spec.deadline_seconds, timeout_cap)
     for attempt in range(attempts):
         try:
