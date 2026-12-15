@@ -1,10 +1,11 @@
 """Una decisión semántica por orden. No ejecuta ni firma propuestas clínicas."""
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.tools.vita import VITA_READ_TOOL_NAMES
 from app.vita.actions import VITA_DESTINATIONS
 from app.vita.pilot import TARGETS, PilotPlan
+from app.voice.order_targets import TARGETS as UI
 
 GESTURES = ("tap", "scroll", "swipe", "type", "clear", "select", "toggle", "back", "close", "open")
 ROUTES = tuple(TARGETS["navigate"])
@@ -33,6 +34,52 @@ class SemanticOrder(BaseModel):
     steps: list[Goal] = Field(
         description="Objetivos en orden temporal. No inventes controles ni refs."
     )
+
+
+class Operation(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    op: str = Field(
+        description="Código de acción, consulta, registro, pantalla o decisión.",
+        json_schema_extra={
+            "enum": [
+                *ROUTES,
+                *CAPTURES,
+                *READS,
+                *UI,
+                "answer",
+                "stop",
+                "blocked",
+                "clarify",
+                "other_ui",
+            ]
+        },
+    )
+    value: str = Field(description="Dato pedido o cadena vacía. Sin explicaciones.")
+
+    @field_validator("op")
+    @classmethod
+    def canonical(cls, value: str) -> str:
+        if value not in cls.model_fields["op"].json_schema_extra["enum"]:
+            raise ValueError("unknown_operation")
+        return value
+
+
+class Sequence(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    steps: list[Operation] = Field(description="Un paso por intención explícita, de uno a cinco.")
+
+    def expand(self) -> SemanticOrder:
+        goals = []
+        screen = ""
+        for item in self.steps:
+            if target := UI.get(item.op):
+                screen = screen or target.screen
+                goals.append(Goal(op=target.action, goal=item.op, value=target.value or item.value))
+            elif item.op == "other_ui":
+                goals.append(Goal(op="tap", goal="other_ui", value=""))
+            else:
+                goals.append(Goal(op=item.op, goal="", value=item.value))
+        return SemanticOrder(screen=screen, steps=goals)
 
 
 class Step(BaseModel):
@@ -264,9 +311,11 @@ def validated(order: Order | SemanticOrder, text: str, view: dict) -> dict:
             steps.append({"type": kind, "target": op})
             continue
         if isinstance(step, Goal):
-            if not step.goal.strip() or len(step.goal) > 80:
+            if step.goal not in UI and step.goal != "other_ui":
                 raise ValueError("invalid_goal")
             gesture = {"action": op, "goal": step.goal}
+            if step.goal in UI:
+                gesture["label"] = UI[step.goal].label
         else:
             matches = [node for node in view.get("nodes", []) if node.get("ref") == step.ref]
             if len(matches) != 1:

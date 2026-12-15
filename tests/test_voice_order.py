@@ -93,22 +93,22 @@ def test_blocked_has_no_ref():
 
 @pytest.mark.asyncio
 async def test_semantic_goal_is_not_a_device_ref(monkeypatch):
-    from app.voice.order import Goal, SemanticOrder
+    from app.voice.order import Operation, Sequence
 
     model = MagicMock()
-    request = AsyncMock(
-        return_value=SemanticOrder(
-            screen="wellness-diet", steps=[Goal(op="tap", goal="Historial", value="")]
-        )
-    )
+    request = AsyncMock(return_value=Sequence(steps=[Operation(op="meal_history", value="")]))
     model.with_structured_output.return_value.ainvoke = request
     monkeypatch.setattr(client_ui, "get_chat_model", lambda **kwargs: model)
     result = await client_ui.plan_order("abre mi historial de alimentación", {}, [])
     assert result["choice"] is None and result["intent"] == "ui"
     assert result["screen"] == "wellness-diet" and result["steps"] == [
-        {"action": "tap", "goal": "Historial"}
+        {"action": "tap", "goal": "meal_history", "label": "Historial"}
     ]
     request.assert_awaited_once()
+    raw = MagicMock(response_metadata={"stop_reason": "max_tokens"})
+    request.return_value = {"raw": raw, "parsed": None}
+    with pytest.raises(ValueError, match="truncated_plan"):
+        await client_ui.plan_order("ver comidas", "", [])
 
 
 @pytest.mark.asyncio
@@ -136,6 +136,16 @@ async def test_short_ref_bound_to_observation(monkeypatch):
         "action": "observe",
         "offset": 7,
     }
+
+
+def test_strict_catalog():
+    from app.voice.order import Operation, Sequence
+
+    schema = Sequence.model_json_schema()
+    assert schema["additionalProperties"] is False
+    assert schema["$defs"]["Operation"]["additionalProperties"] is False
+    with pytest.raises(ValidationError):
+        Operation(op="Abrir menú", value="")
 
 
 def test_masked_device_capability():
