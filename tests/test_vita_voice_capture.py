@@ -8,7 +8,7 @@ import pytest
 from app.core.config import get_settings
 from app.observability import voice_capture
 from app.observability.voice_events import AiVoiceEventBatch, accepted_events
-from tests.test_vita_voice import post, rig  # noqa: F401
+from tests.test_vita_voice import OBSERVED, post, rig, ui_call  # noqa: F401
 
 PHRASE = "me duele la cabeza desde ayer"
 
@@ -68,6 +68,57 @@ async def test_rechazo_por_sesion_cerrada(rig, saved):  # noqa: F811
     assert (await post(rig)).status_code == 403
     await settle()
     assert stages(saved[0]) == [("admission", "voice_session_inactive", None)]
+
+
+@pytest.mark.parametrize(
+    "change,code,reason",
+    [
+        ("id", "invalid_ui_binding", "foreign_same_none"),
+        ("pair", "invalid_ui_pair", None),
+    ],
+)
+async def test_retorno_de_pantalla_rechazado(rig, ui_call, saved, change, code, reason):  # noqa: F811
+    request, call = await ui_call()
+    await settle()
+    saved.clear()
+    if change == "id":
+        call["id"] = "toolu_" + "S" * 24
+    calls = [call, call] if change == "pair" else [call]
+    request["messages"].extend(
+        [
+            {"role": "assistant", "content": PHRASE, "tool_calls": calls},
+            {"role": "tool", "content": OBSERVED, "tool_call_id": call["id"]},
+        ]
+    )
+    assert (await post(rig, request)).status_code == 200
+    await settle()
+    assert stages(saved[0]) == [("ui_return", code, reason)]
+    assert saved[0]["ordinal"] == 1
+    assert PHRASE not in str(saved) and call["id"] not in str(saved)
+
+
+@pytest.mark.parametrize(
+    "detail,reason",
+    [
+        (
+            "step=0 id=own:40 prefix=changed args=action:s extra=0 match=prefix",
+            "own_changed_prefix",
+        ),
+        ("step=1 id=own:40 prefix=unknown args=empty extra=2 match=args", "own_unknown_args"),
+        ("unreadable", "unreadable"),
+        # Un formato nuevo del diagnóstico no pierde el fallo.
+        (f"id=own:40 {PHRASE}", "unknown"),
+    ],
+)
+def test_diagnostico_de_la_firma_se_reduce_a_lista_cerrada(detail, reason):
+    capture = voice_capture.TurnCapture("token", 1)
+    reset = voice_capture._current.set(capture)
+    try:
+        voice_capture.ui_return_rejected("invalid_ui_binding", detail, 1)
+    finally:
+        voice_capture._current.reset(reset)
+    sent = {"sessionToken": "token", "events": capture._events}
+    assert stages(sent) == [("ui_return", "invalid_ui_binding", reason)]
 
 
 async def test_turno_obsoleto_al_admitir(rig, saved):  # noqa: F811

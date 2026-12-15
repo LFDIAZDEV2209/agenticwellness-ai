@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Callable, Coroutine
 from contextvars import ContextVar
@@ -37,6 +38,10 @@ _CLINICAL = frozenset(
 )
 
 
+# Del diagnóstico de `client_ui.binding_mismatch` se guardan tres datos de lista cerrada.
+_MISMATCH = re.compile(r"\bid=([a-z]+):\d+ prefix=([a-z]+) .*\bmatch=([a-z]+)\Z")
+
+
 class TurnCapture:
     """Etapas de una petición de voz. Los tiempos cuentan desde que entró en la IA."""
 
@@ -44,7 +49,7 @@ class TurnCapture:
         self._started = time.perf_counter()
         self._token = token
         self._provider_turn = provider_turn
-        self._ordinal: int | None = None
+        self.ordinal: int | None = None
         self._events: list[dict[str, Any]] = []
         self._closed = False
 
@@ -65,7 +70,7 @@ class TurnCapture:
         )
 
     def admitted(self, action: str, ordinal: int) -> None:
-        self._ordinal = ordinal
+        self.ordinal = ordinal
         self.mark("admission", action)
 
     def rejected(self, exc: Exception) -> None:
@@ -85,7 +90,7 @@ class TurnCapture:
                 {
                     "sessionToken": self._token,
                     "providerTurn": self._provider_turn,
-                    "ordinal": self._ordinal,
+                    "ordinal": self.ordinal,
                     "release": get_settings().vita_release or None,
                     "events": self._events,
                 }
@@ -132,6 +137,16 @@ def _rejection_code(exc: Exception) -> str:
 def turn_admitted(action: str, ordinal: int) -> None:
     if capture := _current.get():
         capture.admitted(action, ordinal)
+
+
+def ui_return_rejected(code: str, detail: str, ordinal: int) -> None:
+    """Retorno de pantalla que no pasó la comprobación. La respuesta fue un 200 hablado."""
+    if capture := _current.get():
+        found = _MISMATCH.search(detail)
+        capture.ordinal = ordinal
+        capture.mark(
+            "ui_return", code, reason="_".join(found.groups()) if found else detail or None
+        )
 
 
 def turn_closed(

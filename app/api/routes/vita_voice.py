@@ -27,7 +27,7 @@ from app.observability.turn_trace import (
     error_code,
     persist_turn,
 )
-from app.observability.voice_capture import CapturedVoiceRoute, turn_admitted
+from app.observability.voice_capture import CapturedVoiceRoute, turn_admitted, ui_return_rejected
 from app.safety.vita_delivery import classify_output, fallback_text, fingerprint, safety_reason
 from app.vita.capture import bare_confirmation, has_pending_proposals
 from app.vita.client import VitaAccessError, read_catalog
@@ -331,6 +331,7 @@ async def completion(
                 "vita_ui_return_invalid code=%s shape=%s %s",
                 code, client_ui.chain_shape(payload.messages), detail,
             )
+            ui_return_rejected(code, detail, ordinal)
             return _spoken_retry(
                 f"voice:{record.id}:{ordinal}:retry",
                 conversation_language(payload.messages, record.language),

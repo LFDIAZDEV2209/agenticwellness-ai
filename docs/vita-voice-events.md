@@ -94,6 +94,7 @@ Quien llama ignora los fallos: perder un evento nunca afecta al paciente.
 | Etapa | Cuándo | Código |
 | --- | --- | --- |
 | `admission` | Tras la admisión, o al rechazar la petición (422, 403, 409, 429, 503) | Decisión o motivo del rechazo |
+| `ui_return` | Al rechazar el resultado de `vita_ui` | Comprobación que falló; `reason` lleva el diagnóstico de la firma |
 | `first_token` | Al hablar por primera vez | `spoken` |
 | `answer` | Al cerrar el turno | Estado de la traza; `reason` lleva el código de error |
 
