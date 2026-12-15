@@ -343,6 +343,58 @@ async def test_vita_ui_stops_before_publish_on_restricted_appointment(rig):
     publish.assert_not_awaited()
 
 
+@pytest.mark.parametrize("lang,first,second,goal,destination", [
+    ("es", "Quiero ver el martes", "En el plan de ejercicios",
+     "workout_Martes", "wellness-exercise"),
+    ("en", "Switch to Tuesday", "In my workout plan", "workout_Martes", "wellness-exercise"),
+    ("es", "Filtra los últimos siete días", "En signos vitales", "vitals_week", "wellness-vitals"),
+    ("en", "Filter to the last seven days", "In my vitals", "vitals_week", "wellness-vitals"),
+    ("es", "Marca como leído", "El aviso de notificaciones", "mark_read", "wellness-notifications"),
+    ("en", "Mark as read", "The notification", "mark_read", "wellness-notifications"),
+    ("es", "Registra 250 ml", "De agua", "record_water", ""),
+])
+async def test_clarification_reconstructs_order_once(rig, lang, first, second, goal, destination):
+    from app.voice.order import Operation, Sequence
+
+    settings = get_settings()
+    rig.store.record.version_id = "fixture"
+    rig.store.record.language = lang
+    rig.monkeypatch.setattr(settings, "vita_elevenlabs_version_id", "fixture")
+    rig.monkeypatch.setattr(settings, "vita_pilot_enabled", True)
+    rig.monkeypatch.setattr(
+        vita_voice, "pilot_context", AsyncMock(return_value={"screen": "home"})
+    )
+    publish = AsyncMock()
+    rig.monkeypatch.setattr(vita_voice, "pilot_exchange", publish)
+    orders = []
+
+    async def infer(messages):
+        data = json.loads(messages[-1].content)
+        orders.append(data["orden"])
+        if len(orders) == 1:
+            return Sequence(steps=[Operation(op="clarify", value="screen")])
+        return Sequence(steps=[Operation(op=goal, value="" if destination else "250")])
+
+    model = SimpleNamespace(with_structured_output=lambda *a, **k: SimpleNamespace(ainvoke=infer))
+    rig.monkeypatch.setattr(vita_voice.client_ui, "get_chat_model", lambda **k: model)
+    tools = [{"type": "function", "function": {"name": "vita_ui"}}]
+    response = await post(rig, body(first, tools=tools))
+    assert "tool_calls" not in response.text
+    assert response.text.count("?") == 1
+    payload = body(first, second, tools=tools)
+    payload["messages"].insert(1, {"role": "assistant", "content": "Otra instrucción"})
+    response = await post(rig, payload, headers={**rig.headers, "X-Vita-Turn": "2"})
+    assert orders == [first, {"solicitud": first, "aclaración": second}]
+    if destination:
+        assert destination + "|" + goal in response.text
+        rig.resolver.assert_awaited_once()
+    else:
+        args = rig.resolver.await_args.kwargs
+        assert args["text"] == first + " " + second
+        assert args["config"]["configurable"]["voice_user_text"] == second
+    publish.assert_not_awaited()
+
+
 async def test_vita_ui_uses_only_human_context_from_active_voice_thread(rig):
     first = "Prefiero caminar por la mañana"
     assert (await post(rig, body(first))).status_code == 200

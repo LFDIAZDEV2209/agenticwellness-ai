@@ -35,7 +35,7 @@ from app.vita.runtime import resolve_turn
 from app.voice import client_ui, evidence
 from app.voice.context import verify_context
 from app.voice.delivery import VoiceSentenceEmitter, voice_turn_has_results
-from app.voice.input import compose_voice_input, recent_voice_data
+from app.voice.input import compose_voice_input, pending_voice_order, recent_voice_data
 from app.voice.language import (
     conversation_language,
     language_chunk,
@@ -242,6 +242,8 @@ async def completion(
         return await _deliver_turn(
             turn, record, payload, session, base_graph, request_started, switch, ui_history,
             call, args.get("action") if args else None, revision, reply.get("text"),
+            clarification=reply.get("clarification", False),
+            capture_order=reply.get("capture_order"),
         )
 
     if not planner_screen or admission.action != "control":
@@ -272,12 +274,14 @@ async def completion(
                     ):
                         await history_service.before_turn_locked(base_graph, cfg)
                         current = await base_graph.aget_state(cfg)
-                        prior = recent_voice_data(
-                            (current.values or {}).get("messages", []), record.id, ordinal
-                        )
+                        messages = (current.values or {}).get("messages", [])
+                        prior = recent_voice_data(messages, record.id, ordinal)
+                        pending = pending_voice_order(messages, record.id, ordinal)
                         await voice_store.check_current(admission)
                     if prior:
                         screen_data = {"screen": planner_screen, "contextDataOnly": prior}
+                        if pending:
+                            screen_data["pendingOrder"] = pending
             args = await client_ui.choose(
                 payload.messages[latest_user_index(payload.messages)].content,
                 screen_data, ui_history, reply=reply, english=lang == "en",
@@ -329,6 +333,7 @@ async def _deliver_turn(
     session, base_graph, request_started: float, switch: str | None,
     ui_history: list, ui_call: dict | None, action: str | None, revision: dict | None,
     short_reply: str | None,
+    *, clarification: bool = False, capture_order: str | None = None,
 ) -> StreamingResponse:
     settings = get_settings()
     ordinal = admission.ordinal
@@ -515,6 +520,12 @@ async def _deliver_turn(
         return StreamingResponse(replay(), media_type="text/event-stream")
     if short_reply:
         config["configurable"]["vita_ui_reply"] = short_reply
+        if clarification:
+            config["configurable"]["vita_clarification"] = True
+    elif capture_order and not ui_history:
+        # La confirmación sigue consultando exclusivamente la transcripción actual.
+        request = request.model_copy(update={"message": capture_order})
+        config["configurable"]["voice_capture_order"] = capture_order
     elif ui_history:
         config["configurable"]["vita_ui_reply"] = client_ui.status_reply(
             ui_history, request.language == "en"

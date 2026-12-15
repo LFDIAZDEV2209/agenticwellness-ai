@@ -137,7 +137,7 @@ async def resolve_turn(
     # anterior. Usa el planificador con tools (no lecturas preparadas) en los tres
     # canales; la voz sigue respondiendo desde `answer` tras las tools.
     allow_capture = get_settings().vita_capture_enabled and configurable.get("user_id") == user_id
-    report = configurable.get("voice_user_text") or text
+    report = configurable.get("voice_capture_order") or configurable.get("voice_user_text") or text
     capture = allow_capture and (
         capture_query(report)
         or has_pending_proposals(previous_state)

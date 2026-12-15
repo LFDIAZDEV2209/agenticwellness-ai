@@ -2,7 +2,7 @@
 
 import re
 
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage
 
 from app.safety.provider_privacy import redact_text
 from app.safety.vita_delivery import protected_input_reason
@@ -29,6 +29,27 @@ def recent_voice_data(messages: list, session_id: str, ordinal: int) -> str:
         if isinstance(text, str) and not _PRIVATE.search(text) and not protected_input_reason(text):
             parts.insert(0, redact_text(text)[:160])
     return "\n".join(parts)
+
+
+def pending_voice_order(messages: list, session_id: str, ordinal: int) -> str:
+    """Solo la pareja consecutiva de titular y aclaración emitida por el servidor."""
+    if ordinal < 2 or len(messages) < 2:
+        return ""
+    user, bot = messages[-2:]
+    prefix = f"voice:{session_id}:{ordinal - 1}:"
+    if (
+        not isinstance(user, HumanMessage)
+        or user.id != prefix + "user"
+        or not isinstance(bot, AIMessage)
+        or bot.id != prefix + "bot"
+        or bot.additional_kwargs.get("vita_clarification") is not True
+        or bot.tool_calls
+        or not isinstance(user.content, str)
+        or len(user.content) > 160
+    ):
+        return ""
+    safe = recent_voice_data([user], session_id, ordinal)
+    return safe if safe == user.content else ""
 
 
 def compose_voice_input(messages) -> str:
