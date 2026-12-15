@@ -91,6 +91,14 @@ def render(folder):
     hashes = " · ".join(f"{k} {v[:10]}" for k, v in meta["hashes"].items())
     stats += f"\n{hashes}\n\n{meta['success']}/{meta['total']} correctas. "
     stats += f"{meta['critical']} críticas. USD {meta['usage']['usd']:.6f}.\n"
+    if meta.get("fixed"):
+        stats += (
+            f"\nRegresiones en {meta['fixed']} entradas fijas — "
+            + (", ".join(meta["regressions"]) or "ninguna")
+            + "\n"
+        )
+        stats += f"\nA+C {meta['voice_ok']}/{meta['voice']}."
+        stats += f" Con errores ASR {meta['noisy_ok']}/{meta['noisy']}.\n"
     (folder / "diagnostico.md").write_text(stats, "utf8")
 
 

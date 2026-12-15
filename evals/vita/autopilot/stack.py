@@ -15,8 +15,9 @@ import psycopg
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-APP = ROOT.parent / "vita-ap-app"
-API = ROOT.parent / "vita-ap-api"
+LANE = "-integration" if os.getenv("VITA_QA_LANE") == "integration" else ""
+APP = ROOT.parent / ("vita-ap-app" + LANE)
+API = ROOT.parent / ("vita-ap-api" + LANE)
 PROJECT = API / "tests/CoppAddresd.IntegrationTests"
 HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 

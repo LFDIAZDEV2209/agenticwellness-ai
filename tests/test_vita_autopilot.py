@@ -146,3 +146,81 @@ async def test_confirm_requires_explicit_phrase_and_is_single_use():
     with pytest.raises(HTTPException):
         await run.handle("confirm", data)
     run.api.assert_called_once()
+
+
+def test_spoken_and_historical_coverage():
+    import json
+
+    from evals.vita.autopilot.asr import with_orders
+    from evals.vita.autopilot.coverage import matrix, regressions
+    from evals.vita.autopilot.stack import HERE
+
+    tasks = list(map(json.loads, (HERE / "spoken.jsonl").read_text("utf8").splitlines()))
+    assert len(tasks) == len(set(t["order"] for t in tasks)) == 233
+    assert [c.id for c, _, _ in matrix()] == [t["case"] for t in tasks]
+    assert len({c.op for c, _, _ in matrix()}) == 25
+    assert len({c.target for c, _, _ in matrix() if c.op == "capture"}) == 11
+    for screen in {c.screen for c in load()}:
+        group = [t for t in tasks if t["screen"] == screen]
+        assert len({t["style"] for t in group}) == 6
+        for lang in ("es", "en"):
+            assert sum(t["lang"] == lang for t in group) >= 5
+    audio = with_orders(tasks)
+    assert len(audio) == 433
+    assert len(audio) / 60 <= 7.5
+    assert all(
+        a["lang"] == t["lang"] and a["task"] == t["id"] and a["text"] == t["order"]
+        for a, t in zip(audio[200:], tasks, strict=True)
+    )
+    fixed = regressions()
+    assert len({(r["case"], r["order"], r["answer"], r["follow"]) for r in fixed}) == 96
+    assert len({r["id"] for r in tasks + fixed}) == 329
+    assert all(r["fixed"] for r in fixed)
+
+
+def test_no_correction_of_asr_and_immutable_promotion():
+    from evals.vita.autopilot.rerun import entries, promote
+
+    task = dict(id="voice-es-17-1", order="250 ml", fixed=False)
+    asr = dict(task=task["id"], text=task["order"], transcript="25 ml", errors=1)
+    tasks = list(entries([task], [asr]))
+    assert tasks[0]["order"] == "25 ml"
+    assert tasks[0]["spoken"] == "250 ml"
+    with pytest.raises(ValueError, match="desalineado"):
+        list(entries([task], [dict(asr, task="wrong")]))
+    row = dict(id=task["id"], cluster="ok")
+    assert not promote({}, tasks, [dict(row, cluster="failure")])
+    fixed = promote({}, tasks, [row])
+    assert fixed[row["id"]]["fixed"]
+    assert promote(fixed, [task], [row]) == fixed
+    assert promote(fixed, tasks, [dict(row, cluster="failure")]) == fixed
+
+
+def test_one_regression_blocks_99_percent():
+    row = dict(
+        browser=dict(network=[], console=[]), backend=[], trace=[], screen="home", cluster="ok"
+    )
+    bad = dict(row, id="fixed-es", cluster="plan_incorrecto", fixed=True)
+    result = summary([row] * 99 + [bad], dict(calls=1, receipts=1), 100, {})
+    assert result["rate"] == 99
+    assert result["regressions"] == ["fixed-es"]
+    assert not result["passed"]
+
+
+def test_same_hash_reuses_result(tmp_path, monkeypatch):
+    import sys
+
+    from evals.vita.autopilot import rerun
+
+    monkeypatch.setattr(rerun, "BASE", tmp_path)
+    monkeypatch.setattr(rerun, "revision", lambda *_: "a" * 40)
+    monkeypatch.setattr(rerun, "command", lambda *_: "b" * 40)
+    monkeypatch.setattr(sys, "argv", ["rerun", "--ai", "aaaaaaa"])
+    path = tmp_path / ("-".join(["a" * 12] * 3))
+    path.mkdir()
+    with pytest.raises(RuntimeError, match="interrumpida"):
+        rerun.main()
+    rerun.save(path / "result.json", dict(passed=False))
+    assert not rerun.main()
+    rerun.save(path / "result.json", dict(passed=True))
+    assert rerun.main()

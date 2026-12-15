@@ -84,18 +84,16 @@ def sample(size):
 
 
 class Budget:
-    def __init__(self):
+    def __init__(self, limit=11.50):
+        self.limit = limit
         self.meter = Meter(VARIANT)
         self.model = model_for(VARIANT, self.meter)
         self.transcript = []
 
     def reserve(self):
-        if (
-            self.meter.ceiling
-            + 0.002 * (self.meter.calls - self.meter.receipts)
-            + (self.meter.reserve + 0.002)
-            > 11.50
-        ):
+        if self.meter.ceiling + 0.002 * (self.meter.calls - self.meter.receipts) + (
+            self.meter.reserve + 0.002
+        ) > getattr(self, "limit", 11.50):
             raise RuntimeError("PRESUPUESTO")
         self.meter.calls += 1
 
@@ -119,14 +117,14 @@ class Budget:
         )
 
 
-async def generate(cases, budget, path):
+async def generate(cases, budget, path, styles=None):
     """Una generación por grupo. Las tareas excluidas por seguridad conservan su orden explícita."""
     tasks = []
     for start in range(0, len(cases), 6):
         batch = cases[start : start + 6]
         prompts = []
         for i, c in enumerate(batch):
-            style = STYLES[(start // 6 + i) % 6]
+            style = styles[c.id] if styles else STYLES[(start // 6 + i) % 6]
             prompts.append([c.id, style, c.order])
         budget.reserve()
         model = budget.model.model_copy(update={"max_tokens": 1536})

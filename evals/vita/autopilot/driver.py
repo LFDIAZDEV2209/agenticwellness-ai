@@ -64,13 +64,16 @@ class Run:
     def begin(self):
         self.case = self.cases[len(self.rows)]
         self.task = self.tasks[len(self.rows)]
-        self.active = self.case.id
+        self.active = self.task["id"]
         self.before = state(self.db)
         self.history = []
         self.turn = secrets.token_hex(12)
         self.token = None
         self.row = dict(
             id=self.active,
+            case=self.case.id,
+            fixed=self.task.get("fixed", False),
+            asr_errors=self.task.get("asr_errors"),
             screen=self.case.screen,
             op=self.case.op,
             style=self.task["style"],
@@ -235,6 +238,8 @@ class Run:
 
     async def handle(self, op, data):
         if op == "tasks":
+            if hasattr(self, "tasks"):
+                return [dict(id=t["id"], answer=t["answer"]) for t in self.tasks]
             if self.budget:
                 self.tasks = await generate(self.cases, self.budget, self.out / "tasks.json")
             else:
@@ -254,6 +259,9 @@ class Run:
             raise HTTPException(409)
         r = self.row
         if op == "plan":
+            if not self.order.strip():
+                r["failure"] = "asr_vacio"
+                return {}
             return await self.plan(data["screen"])
         if op == "resume":
             self.history.append((data["action"], data["result"]))
