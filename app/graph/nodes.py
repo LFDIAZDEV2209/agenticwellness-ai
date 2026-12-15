@@ -690,6 +690,14 @@ def make_agent_node(
             else None
         )
         report = configurable.get("voice_user_text") or utterance
+        dose_reply = None
+        if protected and voice and not attachments and turn:
+            from app.vita.dose_name import plan_named_dose
+
+            names = set() if final_response else {tool.name for tool in active_tools}
+            dose_reply = plan_named_dose(report, turn, names, language)
+            if isinstance(dose_reply, AIMessage):
+                return {"messages": [dose_reply]}
         if protected and not attachments and turn and isinstance(turn[-1], HumanMessage):
             from app.vita.capture import PRN_TOOL, SNOOZE_TOOL, SYMPTOM_TOOL, headache_followup
 
@@ -713,7 +721,9 @@ def make_agent_node(
                     ]
                 }
 
-        product_reply = application_name_reply(utterance, language) if voice else None
+        product_reply = (
+            (dose_reply or application_name_reply(utterance, language)) if voice else None
+        )
         if (
             protected
             and channel in {"text", "voice"}
