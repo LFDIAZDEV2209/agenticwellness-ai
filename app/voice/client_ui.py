@@ -28,6 +28,7 @@ from app.voice.order import (
     SemanticOrder,
     Sequence,
     prepare_execution,
+    resolve_water_reference,
     validated,
 )
 from app.voice.order_targets import blocked_mutation, restricted_control
@@ -316,6 +317,8 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
     if not isinstance(result, schema):
         raise ValueError("invalid_plan")
     if isinstance(result, Sequence):
+        if not pending and not history:
+            result = resolve_water_reference(result, text, view.get("contextDataOnly"))
         result = result.expand()
     decision = validated(result, f"{pending} {text}" if pending else text, projected)
     for step in decision["steps"]:

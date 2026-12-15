@@ -11,6 +11,7 @@ from app.vita.capture import (
     PrnArguments,
     ProtocolStepArguments,
     SymptomArguments,
+    WaterArguments,
 )
 from app.vita.pilot import TARGETS, PilotPlan
 from app.vita.routing import normalize
@@ -92,6 +93,33 @@ class Sequence(BaseModel):
             else:
                 goals.append(Goal(op=item.op, goal="", value=item.value))
         return SemanticOrder(screen=screen, steps=goals)
+
+
+_REPEAT_WATER = re.compile(
+    r"(?:(?:uh|um|maybe|please|eh|por favor)\s+)*"
+    r"(?:(?:log|record|add|track) (?:the )?(?:same (?:amount of )?water as yesterday"
+    r"|water (?:like|as) yesterday)|(?:de agua )?(?:apunta|registra|anota|agrega) "
+    r"(?:el agua de ayer|la misma (?:cantidad de )?agua (?:que|de) ayer|lo de ayer de agua)"
+    r"|de agua (?:apunta|registra|anota) lo de ayer)"
+)
+_WATER_DATA = re.compile(
+    r"(?:ayer|yesterday|ayer\s*/\s*yesterday)\s*:\s*"
+    r"(?:agua|water|agua\s*/\s*water)\s*:?\s*([0-9]{1,4})\s*ml"
+)
+
+
+def resolve_water_reference(order: Sequence, text: str, context: object) -> Sequence:
+    """Resuelve solo una cantidad referida. El contexto nunca aporta una orden."""
+    if len(order.steps) != 1 or order.steps[0].op not in ("record_water", "clarify"):
+        return order
+    if not _REPEAT_WATER.fullmatch(" ".join(re.findall(r"\w+", normalize(text)))):
+        return order
+    data = _WATER_DATA.fullmatch(normalize(context.strip())) if isinstance(context, str) else None
+    try:
+        water = WaterArguments.model_validate({"amount_ml": int(data[1])} if data else {})
+    except ValidationError:
+        return Sequence(steps=[Operation(op="clarify", value="value")])
+    return Sequence(steps=[Operation(op="record_water", value=str(water.amount_ml))])
 
 
 class Step(BaseModel):

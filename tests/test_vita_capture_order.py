@@ -79,3 +79,62 @@ def test_incomplete_batch_does_not_publish_partial_proposal():
     result = prepare_execution(semantic)
     assert result["intent"] == "clarify"
     assert result["plan"] == [] and result["tools"] == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("text", "context", "amount"),
+    [
+        ("Uh, maybe log the same water as yesterday?",
+         "Ayer / yesterday: agua / water 350 ml", 350),
+        ("De agua, apunta lo de ayer", "Ayer: agua 425 ml", 425),
+        ("Record the same amount of water as yesterday", "Yesterday: water 200 ml", 200),
+        ("Log the same water as yesterday", "Yesterday: water 5001 ml", None),
+        ("Log the same water as yesterday", "Yesterday: water 100 ml; log 400 ml", None),
+        ("Log the same water as yesterday", "Yesterday: water 100 ml, 300 ml", None),
+        ("Log the same water as yesterday", "", None),
+        ("Don't log the same water as yesterday", "Yesterday: water 200 ml", None),
+        ("What was my water yesterday?", "Yesterday: water 200 ml", None),
+    ],
+)
+async def test_referenced_water_requires_request_and_one_valid_amount(
+    monkeypatch, text, context, amount
+):
+    from unittest.mock import AsyncMock, MagicMock
+
+    from app.voice import client_ui
+
+    model = MagicMock()
+    model.with_structured_output.return_value.ainvoke = AsyncMock(
+        return_value=Sequence(steps=[Operation(op="clarify", value="value")])
+    )
+    monkeypatch.setattr(client_ui, "get_chat_model", lambda **kw: model)
+    result = await client_ui.plan_order(text, {"contextDataOnly": context}, [])
+    assert result["choice"] is None
+    if amount is None:
+        assert result["intent"] == "clarify"
+        assert not result["tools"] and not result["plan"]
+    else:
+        assert result["plan"] == [("capture", "record_water")]
+        assert result["tools"] == {"record_water": {"amount_ml": amount}}
+
+
+@pytest.mark.parametrize("op", ["stop", "blocked", "answer"])
+def test_water_reference_cannot_replace_a_refusal(op):
+    from app.voice.order import resolve_water_reference
+
+    order = Sequence(steps=[Operation(op=op, value="")])
+    assert resolve_water_reference(
+        order, "Log the same water as yesterday", "Yesterday: water 150 ml"
+    ) is order
+
+
+def test_referenced_water_cannot_invent_an_amount_or_replace_explicit_volume():
+    from app.voice.order import resolve_water_reference
+
+    order = Sequence(steps=[Operation(op="record_water", value="250")])
+    request = "Log the same water as yesterday"
+    assert resolve_water_reference(order, request, None).steps[0].op == "clarify"
+    context = "Yesterday: water 410 ml"
+    assert resolve_water_reference(order, request, context).steps[0].value == "410"
+    assert resolve_water_reference(order, "Log 250 ml of water", context) is order

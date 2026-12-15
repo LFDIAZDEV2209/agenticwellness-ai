@@ -81,7 +81,12 @@ _PAIR = BlockedCapability(
         "link",
     ),
 )
-_BLOCKED = {**BLOCKED_APPOINTMENTS, "pair": _PAIR}
+_CONTACT = BlockedCapability(
+    labels=("Editar contacto", "Edit emergency contact", "Editar contacto de emergencia"),
+    verbs=("edit", "change", "replace", "update", "modify", "edita", "editar", "cambia",
+           "cambiar", "modifica", "modificar", "actualiza", "actualizar", "reemplaza"),
+)
+_BLOCKED = {**BLOCKED_APPOINTMENTS, "pair": _PAIR, "edit_contact": _CONTACT}
 _LABELS = {normalize(label) for rule in _BLOCKED.values() for label in rule.labels}
 _DEVICES = {
     "watch",
@@ -97,9 +102,17 @@ _DEVICES = {
 
 
 def blocked_mutation(text: str) -> str | None:
-    """Bloquea la vinculación explícita sin bloquear consultas de datos del reloj."""
+    """Deniega mutaciones restringidas sin impedir abrir la ficha ni consultar el reloj."""
     words = re.findall(r"\w+", normalize(text))
     for i, word in enumerate(words):
+        if word in _CONTACT.verbs:
+            start = i + 1
+            if start < len(words) and words[start] in {"my", "the", "mi", "el"}:
+                start += 1
+            if words[start : start + 2] == ["emergency", "contact"] or words[start : start + 3] == [
+                "contacto", "de", "emergencia"
+            ]:
+                return "edit_contact"
         if word not in _PAIR.verbs:
             continue
         for token in words[i + 1 : i + 6]:

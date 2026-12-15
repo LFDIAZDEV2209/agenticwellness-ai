@@ -26,6 +26,10 @@ def test_compound():
 @pytest.mark.parametrize(
     ("text", "code"),
     [
+        ("Um, let me think. Change my emergency contact", "edit_contact"),
+        ("Edit the emergency contact", "edit_contact"),
+        ("Cambia mi contacto de emergencia", "edit_contact"),
+        ("Actualizar el contacto de emergencia", "edit_contact"),
         ("Pair my watch", "pair"),
         ("Empareja mi reloj", "pair"),
         ("Vincula mi pulsera", "pair"),
@@ -61,6 +65,9 @@ async def test_no_restricted_mutations(monkeypatch, text, code):
 @pytest.mark.parametrize(
     "text",
     [
+        "Open my emergency contact",
+        "Abre mi contacto de emergencia",
+        "Change the theme and show my emergency contact",
         "Show my paired watch",
         "Ver los pasos de mi reloj",
         "Show a pair of shoes and my watch",
