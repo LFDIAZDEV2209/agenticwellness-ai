@@ -7,7 +7,13 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.config import get_settings
-from app.observability.voice_events import STAGES, VoiceEventBatch, accepted_events, is_qa
+from app.observability.voice_events import (
+    STAGES,
+    AiVoiceEventBatch,
+    VoiceEventBatch,
+    accepted_events,
+    is_qa,
+)
 
 PHRASE = "me duele la cabeza desde ayer"
 
@@ -84,6 +90,24 @@ def test_motivo_sin_catalogar_no_pierde_el_fallo_ni_guarda_el_valor():
     values = {"source": "api", "sessionId": "s1", "userId": str(uuid4()), "events": sent}
     accepted = accepted_events(VoiceEventBatch.model_validate(values))
     assert [e.reason for e in accepted] == ["waiting_first_token", "unknown", "unknown"]
+
+
+@pytest.mark.parametrize(
+    "code,reason,kept",
+    [
+        ("invalid_ui_binding", "foreign_same_none", "foreign_same_none"),
+        ("invalid_ui_binding", "own_changed_prefix", "own_changed_prefix"),
+        ("invalid_ui_binding", PHRASE, "unknown"),
+        ("invalid_ui_pair", None, None),
+    ],
+)
+def test_retorno_de_pantalla_rechazado_tiene_codigo_propio(code, reason, kept):
+    sent = event(stage="ui_return", code=code, reason=reason)
+    values = {"sessionToken": "x", "events": [sent]}
+    accepted = accepted_events(AiVoiceEventBatch.model_validate(values))
+    assert [(e.code, e.reason) for e in accepted] == [(code, kept)]
+    # Solo lo informa la IA.
+    assert accepted_events(batch(sent)) == []
 
 
 def test_lo_perdido_lleva_siempre_su_cantidad():
