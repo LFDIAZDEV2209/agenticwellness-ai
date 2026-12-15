@@ -190,8 +190,9 @@ indica un recargo del 20 % para este vocabulario.
 | Medicamentos | 12/20 | 20/20 |
 | Módulos | 157/160 | 158/160 |
 | Cifras | 18/20 | 19/20 |
-| WER | 5,27 % | 2,31 % |
+| WER | 5,60 % | 2,31 % |
 | USD por duración | 0,023527 | 0,028232 |
 
+El control sin términos corresponde a AI `78b07873` y Antares `22f93478`.
 Se cotejaron texto, idioma, voz, velocidad, ruido y duración de cada par.
 No hubo pérdidas de palabras clave respecto al control. Quedaron los IDs 4, 162 y 187.
