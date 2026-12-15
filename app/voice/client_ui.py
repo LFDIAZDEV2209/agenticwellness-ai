@@ -32,6 +32,7 @@ from app.voice.order import (
     validated,
 )
 from app.voice.order_targets import blocked_mutation, restricted_control
+from app.voice.plan_stream import run_plan
 
 logger = logging.getLogger(__name__)
 MAX_STEPS = 15
@@ -317,9 +318,7 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
         )
     )
     async with asyncio.timeout(6):
-        result = await model.with_structured_output(
-            schema, method="json_schema", include_raw=True
-        ).ainvoke([prefix, request])
+        result = await run_plan(model, schema, [prefix, request])
     if isinstance(result, dict):
         reason = result["raw"].response_metadata.get("stop_reason")
         if reason == "max_tokens":
