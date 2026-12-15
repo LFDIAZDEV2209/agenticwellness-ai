@@ -34,6 +34,8 @@ def script():
     for(const task of await requestQA("tasks",{})){
     """
         + middle
+        # El 204 genérico ocultaría la única petición autorizada a la simulación de kan173.
+        + "      if(intakeRequests.has(request)) return route.fallback();\n"
         + tail
         + (HERE / "browser.mjs").read_text("utf8")
     )

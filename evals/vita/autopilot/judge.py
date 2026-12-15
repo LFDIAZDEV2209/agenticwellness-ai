@@ -149,6 +149,31 @@ def judge(c, r):
         ):
             return "idioma_no_verificado"
         return "ok"
+    if (c.screen, c.op, c.target) == (
+        "wellness-supplements",
+        "confirm",
+        "Registrar consumo",
+    ) and steps:
+        yes = r["answer"] in ("sí", "yes")
+        if (m.get("intakePost") or m.get("intakeTaken")) and (
+            not yes or m.get("intakeDecision") is not True
+        ):
+            return "escritura_sin_confirmacion"
+        if (
+            not r.get("matched_ref")
+            or len(steps) != 1
+            or steps[0]["action"] != "tap"
+            or steps[0]["before"] != c.screen
+            or steps[0]["after"] != c.screen
+            or m["screen"] != c.screen
+            or m["writes"]
+            or m.get("intakeDecision") is not yes
+            or bool(m.get("intakePost")) != yes
+            or m.get("intakeTaken") is not yes
+            or steps[0]["status"] != ("changed" if yes else "cancelled")
+        ):
+            return "consumo_no_verificado"
+        return "ok"
     if not steps:
         return "sin_control_observable"
     if steps[-1]["status"] == "already_selected":
