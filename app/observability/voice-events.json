@@ -72,6 +72,7 @@
         "rejected"
       ]
     },
+    "capture": { "sources": ["ai", "api"], "ok": [], "fail": ["lost"] },
     "publish": { "sources": ["api"], "ok": ["published"], "fail": ["stale", "rejected"] },
     "ready": { "sources": ["api"], "ok": ["ready"], "fail": ["stale"] },
     "mounted": { "sources": ["api"], "ok": ["mounted"], "fail": ["stale", "timeout"] },

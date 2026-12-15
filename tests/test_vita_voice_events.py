@@ -45,6 +45,7 @@ def test_catalogo_cerrado_y_sin_codigos_ambiguos():
         {"stage": "admission", "code": "obsolete"},
         {"note": PHRASE},
         {"stage": "proxy", "code": "completed"},
+        {"amount": 3},
     ],
 )
 def test_descarta_el_evento_invalido_y_conserva_los_demas(changes):
@@ -83,6 +84,18 @@ def test_motivo_sin_catalogar_no_pierde_el_fallo_ni_guarda_el_valor():
     values = {"source": "api", "sessionId": "s1", "userId": str(uuid4()), "events": sent}
     accepted = accepted_events(VoiceEventBatch.model_validate(values))
     assert [e.reason for e in accepted] == ["waiting_first_token", "unknown", "unknown"]
+
+
+def test_lo_perdido_lleva_siempre_su_cantidad():
+    def lost(**changes):
+        return event(stage="capture", code="lost", **changes)
+
+    sent = [lost(amount=7), lost(), lost(amount=0), lost(amount="7")]
+    values = {"source": "api", "sessionToken": "invalid", "events": sent}
+    accepted = accepted_events(VoiceEventBatch.model_validate(values))
+    assert [e.amount for e in accepted] == [7]
+    # El teléfono no puede informar de pérdidas.
+    assert accepted_events(batch(lost(amount=7))) == []
 
 
 def test_tope_por_envio():

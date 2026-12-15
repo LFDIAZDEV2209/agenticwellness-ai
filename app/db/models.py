@@ -346,6 +346,7 @@ class VitaVoiceEvent(Base):
     __table_args__ = (
         CheckConstraint("source IN ('ai', 'api', 'app')", name="ck_vita_voice_events_source"),
         CheckConstraint("elapsed_ms >= 0", name="ck_vita_voice_events_elapsed"),
+        CheckConstraint("amount > 0", name="ck_vita_voice_events_amount"),
         Index("ix_vita_voice_events_session_recorded", "session_id", "recorded_at"),
         Index("ix_vita_voice_events_recorded", "recorded_at"),
         Index(
@@ -376,6 +377,8 @@ class VitaVoiceEvent(Base):
     elapsed_ms: Mapped[int | None] = mapped_column(Integer)
     screen: Mapped[str | None] = mapped_column(String(64))
     tool: Mapped[str | None] = mapped_column(String(64))
+    # Cuántos eventos se perdieron; solo en la etapa `capture`.
+    amount: Mapped[int | None] = mapped_column(Integer)
     language: Mapped[str | None] = mapped_column(String(2))
     release: Mapped[str | None] = mapped_column(String(40))
     qa: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))

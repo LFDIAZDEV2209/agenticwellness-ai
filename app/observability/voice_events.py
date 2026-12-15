@@ -40,9 +40,9 @@ _PURGE_INTERVAL_SECONDS = 3600
 # Margen para lo que se informa justo al terminar: cierre, corte y fin del proxy.
 _LATE = timedelta(minutes=5)
 _AFTER_CLOSE = frozenset({"session_close", "connection"})
-_WITHOUT_TURN = frozenset({"session_open", "session_close", "connection"})
+_WITHOUT_TURN = frozenset({"session_open", "session_close", "connection", "capture"})
 # Únicas etapas útiles cuando el contexto no identifica una sesión.
-_WITHOUT_SESSION = frozenset({"proxy", "admission"})
+_WITHOUT_SESSION = frozenset({"proxy", "admission", "capture"})
 
 UNKNOWN_REASON = "unknown"
 STAGES: dict[str, dict[str, list[str]]] = json.loads(
@@ -78,12 +78,16 @@ class VoiceEventIn(_Wire):
     elapsed_ms: Annotated[int, Field(strict=True, ge=0, le=3_600_000)] | None = None
     screen: str | None = None
     tool: str | None = None
+    # Eventos perdidos por quien emite. Obligatorio en `capture` y solo ahí.
+    amount: Annotated[int, Field(strict=True, ge=1, le=1_000_000)] | None = None
 
     @model_validator(mode="after")
     def in_catalog(self):
         stage = STAGES.get(self.stage)
         if stage is None or self.code not in (*stage["ok"], *stage["fail"]):
             raise ValueError("unknown_stage_or_code")
+        if (self.stage == "capture") != (self.amount is not None):
+            raise ValueError("amount_only_for_capture")
         if self.screen is not None and self.screen not in SCREENS:
             raise ValueError("unknown_screen")
         if self.tool is not None and self.tool not in TOOLS:
@@ -243,6 +247,7 @@ async def ingest(db: AsyncSession, batch: VoiceEventBatch) -> int:
                 "elapsed_ms": event.elapsed_ms,
                 "screen": event.screen,
                 "tool": event.tool,
+                "amount": event.amount,
                 "language": record.language if record else None,
                 "release": batch.release,
                 "qa": is_qa(record.user_id) if record else False,

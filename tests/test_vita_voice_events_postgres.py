@@ -323,6 +323,26 @@ async def test_contexto_falso_no_se_liga_a_ninguna_sesion(rig):
         assert (row.session_id, row.ordinal, row.code) == (None, None, "invalid_context")
 
 
+async def test_perdidas_se_suman_sin_sesion_y_sin_contarse_dos_veces(rig):
+    client, sessions, _ = rig
+    first, second = (event("capture", "lost", amount=n) for n in (12, 5))
+
+    async def send(lost):
+        body = {"source": "api", "sessionToken": "invalid", "events": [lost]}
+        return (await client.post(URL, json=body)).json()
+
+    assert (await send(first))["accepted"] == 1
+    # La respuesta se perdió y quien emite repite el mismo aviso.
+    assert (await send(first))["accepted"] == 0
+    assert (await send(second))["accepted"] == 1
+    async with sessions() as db:
+        rows = [await db.get(VitaVoiceEvent, lost["id"]) for lost in (first, second)]
+    assert [(r.session_id, r.ordinal, r.amount) for r in rows] == [
+        (None, None, 12),
+        (None, None, 5),
+    ]
+
+
 async def test_interruptor_clave_y_sobre_invalido(rig, monkeypatch, caplog):
     client, sessions, _ = rig
     caplog.set_level(logging.DEBUG)

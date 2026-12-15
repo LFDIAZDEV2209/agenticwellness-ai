@@ -4,7 +4,7 @@ Etapas de un turno de voz que el event log por turno (`ai.vita_turns`) no puede 
 
 ## Qué se guarda
 
-Tabla `ai.vita_voice_events`: sesión de voz, ordinal, contador del proveedor, origen, etapa, código, motivo, milisegundos, pantalla, herramienta, idioma, versión y marca de prueba. No hay columna de paciente, usuario ni hilo, ni ningún campo de texto libre.
+Tabla `ai.vita_voice_events`: sesión de voz, ordinal, contador del proveedor, origen, etapa, código, motivo, milisegundos, pantalla, herramienta, cantidad, idioma, versión y marca de prueba. No hay columna de paciente, usuario ni hilo, ni ningún campo de texto libre.
 
 Etapas y códigos: `app/observability/voice-events.json`. `ok` y `fail` separan lo normal de lo que cuenta como fallo. `sources` dice quién puede emitir cada etapa. Pantallas y herramientas salen de `app/vita/pilot-catalog.json`.
 
@@ -29,8 +29,7 @@ Caducan a los 90 días y se borran con su sesión. La tabla no admite `UPDATE`.
 - **Sesión:** `sessionId` con `userId`, que la API toma del JWT, o `sessionToken`, el contexto firmado que recibe el proxy. El contexto no se guarda.
 - **Turno:** `ordinal` o `providerTurn`, solo desde la API. El contador del proveedor se repite entre turnos; con `ordinal` la asignación es exacta. Sin ninguno se usa el último turno admitido.
 - **Sesión cerrada:** durante los cinco minutos siguientes a su vencimiento se aceptan `session_close` y `connection`.
-- **Contexto no verificable:** solo se guarda la etapa `proxy`, sin sesión.
-
+- **Contexto no verificable:** solo se guardan las etapas `proxy` y `capture`, sin sesión.
 - **Motivo:** `reason` es opcional. En el proxy lleva la fase del corte o el código del rechazo. Un motivo fuera de la lista se guarda como `unknown`, para no perder el fallo.
 
 Responde `202` con `accepted` y `discarded`. Un evento fuera del catálogo se descarta sin registrar su contenido; los demás del lote se guardan. Topes: 50 por envío y 500 por sesión.
@@ -43,6 +42,10 @@ El proveedor reintenta y el teléfono puede reenviar. Hay dos protecciones:
 - **Sesión, origen, turno, etapa, `seq`, código y motivo:** un reintento con el mismo resultado cuenta una vez. Si el resultado cambia, por ejemplo un rechazo y luego un turno completo, se guardan los dos.
 
 `seq` numera desde 0 las repeticiones de una misma etapa dentro del turno, como los gestos. La fija quien emite. Sin sesión verificable solo protege el `id`.
+
+### Eventos perdidos
+
+La captura es de mejor esfuerzo y puede descartar. Quien emite cuenta lo que perdió y lo envía como `capture/lost`, con `amount`, cuando la IA vuelve a responder. Se guarda sin sesión ni turno. `amount` es obligatorio en esa etapa y se rechaza en las demás. La suma es un mínimo: lo que sigue en memoria al parar una instancia no llega a contarse aquí.
 
 ### Turnos rechazados
 

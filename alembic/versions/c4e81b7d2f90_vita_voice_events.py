@@ -36,6 +36,7 @@ def upgrade() -> None:
         sa.Column("elapsed_ms", sa.Integer),
         sa.Column("screen", sa.String(64)),
         sa.Column("tool", sa.String(64)),
+        sa.Column("amount", sa.Integer),
         sa.Column("language", sa.String(2)),
         sa.Column("release", sa.String(40)),
         sa.Column("qa", sa.Boolean, nullable=False, server_default=sa.text("false")),
@@ -47,6 +48,7 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint("source IN ('ai', 'api', 'app')", name="ck_vita_voice_events_source"),
         sa.CheckConstraint("elapsed_ms >= 0", name="ck_vita_voice_events_elapsed"),
+        sa.CheckConstraint("amount > 0", name="ck_vita_voice_events_amount"),
         schema="ai",
     )
     op.create_index(
