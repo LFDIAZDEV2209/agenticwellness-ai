@@ -24,6 +24,7 @@ from app.voice.order import (
     CAPTURE_QUESTIONS,
     RESTRICTIONS,
     SYSTEM,
+    Operation,
     Order,
     SemanticOrder,
     Sequence,
@@ -271,6 +272,10 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
             "steps": [],
             "tools": {},
         }
+    if not history and not pending and _review_request(text):
+        # Solo observar. El dispositivo debe ofrecer el acceso libre en la vista actual.
+        order = Sequence(steps=[Operation(op="sos_open")]).expand()
+        return {**validated(order, text, {}), "screen": order.screen, "goal": "sos_open"}
     view = history[-1][1].get("view", {}) if history else {}
     if (
         not pending
@@ -393,6 +398,15 @@ _OPEN_SOS = re.compile(
 )
 
 
+def _review_request(text: str) -> bool:
+    """La corrección de la invocación de voz solo se aplica a abrir la revisión."""
+    spoken = " ".join(re.findall(r"\w+", normalize(text)))
+    # El ASR inglés puede separar «Vi, Vita» o transcribirlo como «Why read a».
+    # Admitir solo ese prefijo cerrado seguido de la orden íntegra, nunca un sufijo libre.
+    spoken = re.sub(r"^(?:vi vita|why read a) (?=open sos\b)", "", spoken)
+    return _OPEN_SOS.fullmatch(spoken) is not None
+
+
 def _open_sos(history: list, view: dict) -> dict | None:
     """El acceso del dock solo abre la revisión. Nunca inferir llamada ni aviso."""
     if any(args.get("action") != "observe" or args.get("value") for args, _ in history):
@@ -453,8 +467,7 @@ async def choose(text, screen, history, *, reply=None, english=False):
         return None
     try:
         if history:
-            spoken = " ".join(re.findall(r"\w+", normalize(text)))
-            if _OPEN_SOS.fullmatch(spoken):
+            if _review_request(text):
                 return _open_sos(history, view)
             resolved = resume(history, view)
             if resolved is not NotImplemented:

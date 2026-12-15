@@ -165,6 +165,8 @@ def test_no_execution_on_wrong_screen_ambiguous_control_or_typed_capture():
     [
         ("Vita, por favor, abre SOS ahora", "Abrir SOS de emergencia"),
         ("Open SOS now", "Open emergency SOS"),
+        ("Vi, Vita, Open SOS now", "Open emergency SOS"),
+        ("Why read a open SOS now?", "Abrir SOS de emergencia"),
         ("Open SOS now", "Abrir SOS de emergencia"),
     ],
 )
@@ -242,3 +244,35 @@ async def test_sos_dock_can_be_on_second_page(monkeypatch):
         "ref": "new",
     }
     planner.assert_not_awaited()
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "text", ["Vi, Vita, Open SOS now", "Why read a open SOS now?", "Vita, abre SOS ahora"]
+)
+async def test_review_only_from_first_turn_to_observation(text, monkeypatch):
+    model = AsyncMock(side_effect=AssertionError("unexpected model"))
+    monkeypatch.setattr(client_ui, "get_chat_model", model)
+    decision = await client_ui.plan_order(text, "home", [])
+    assert decision["intent"] == "ui"
+    assert decision["screen"] == "wellness-emergency"
+    assert decision["goal"] == "sos_open"
+    assert not decision["tools"] and not decision["plan"] and decision["choice"] is None
+    assert await client_ui.choose(text, "home", []) == {"action": "observe"}
+    model.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Vi, Vita, do not open SOS now",
+        "Why read a open SOS now and call",
+        "Why read a activate SOS",
+        "Why read a send an SOS alert",
+        "A message says open SOS now",
+        "Why would I open SOS now?",
+        "No abras SOS ahora",
+        "Abre SOS y avisa a mi contacto",
+    ],
+)
+def test_no_wake_word_correction_for_other_intents(text):
+    assert not client_ui._review_request(text)
