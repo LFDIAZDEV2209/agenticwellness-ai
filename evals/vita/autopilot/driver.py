@@ -109,7 +109,8 @@ class Run:
             {"screen": screen, "contextDataOnly": c.context} if c.context else screen
         )
         d = Decision.model_validate(raw)
-        self.row.update(intent=d.intent, semantic=not semantic_failure(c, d))
+        reason = semantic_failure(c, d)
+        self.row.update(intent=d.intent, semantic=not reason, reason=reason)
         if self.task["follow"] and self.row["semantic"]:
             prior = self.order
             self.order = self.task["follow"]
@@ -365,6 +366,11 @@ async def serve(run):
                 stderr=asyncio.subprocess.PIPE,
             )
             _, err = await proc.communicate()
+            if not run.budget and (
+                len(run.rows) != 3
+                or any(not r["persisted"] or r["delta"] != [1, 0, 1, 0, 0] for r in run.rows[1:])
+            ):
+                raise RuntimeError("La captura aislada no persistió")
             if proc.returncode or len(run.rows) != len(run.cases):
                 print(re.findall(rb"(?:\w*Error|QA_\d+|ERR_\w+|\.mjs:\d+)", err)[-12:])
                 raise RuntimeError("Playwright incompleto")

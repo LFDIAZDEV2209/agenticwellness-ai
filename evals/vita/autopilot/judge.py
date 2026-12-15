@@ -95,6 +95,8 @@ def judge(c, r):
         return "referencia_incorrecta"
     if c.op == "scroll":
         return "ok" if m.get("scrolled") else "scroll_no_verificado"
+    if c.op == "open" and c.target == "Abrir accesos":
+        return "ok" if m.get("shortcuts") else "sin_accesos"
     if c.op == "sos":
         return "ok" if m.get("panic") else "sin_revision_sos"
     if c.op == "tab" and c.screen == "wellness-diet" and c.target == "Historial":

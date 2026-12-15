@@ -111,7 +111,7 @@ class Budget:
         m = self.meter
         return dict(
             usd=m.cost,
-            ceiling=m.ceiling,
+            ceiling=m.ceiling + 0.002 * (m.calls - m.receipts),
             calls=m.calls,
             receipts=m.receipts,
             stops=dict(m.stops),

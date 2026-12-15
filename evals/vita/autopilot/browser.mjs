@@ -2,7 +2,7 @@
       const metrics={console:[],network:[],actions:[],acks:[],fault:"",writes:0};
       let proposal=null, received=null, permit=false, frame=null;
       page.on("requestfailed",req=>{
-        if(req.failure()?.errorText!=="net::ERR_ABORTED") metrics.network.push("request_failed");
+        if(req.failure()?.errorText!=="net::ERR_ABORTED") metrics.network.push("failed_"+req.resourceType());
       });
       page.on("pageerror",e=>metrics.console.push(e.name));
       page.on("console",m=>{if(m.type()==="error") metrics.console.push(/network|fetch|resource/i.test(m.text())?"console_red":/webgl|canvas/i.test(m.text())?"console_render":"console_error")});
@@ -107,7 +107,10 @@
         }
         metrics.cancelled=cancelled;
         metrics.screen=await screen()||"";
-        metrics.panic=await page.locator(".panic-overlay:visible,[data-vita-sos]:visible").count()>0;
+        if(metrics.actions.at(-1)?.status==="changed")
+          await page.waitForTimeout(350);
+        metrics.panic=await page.locator(".overlay-panic.sos-screen:visible").count()>0;
+        metrics.shortcuts=await page.locator(".hm2-shortcuts-panel:visible").count()>0;
         metrics.panel=await page.locator("#wl-diet-panel").first().getAttribute("aria-labelledby",{timeout:100}).catch(()=>null);
         metrics.scrolled=await page.evaluate(()=>[...document.querySelectorAll(".screen-scroll")].some(e=>e.scrollTop>50));
       } catch(e){
