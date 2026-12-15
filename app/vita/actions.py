@@ -385,6 +385,44 @@ def _rejected_proposal(message, language):
     return None
 
 
+def _confirmed_capture(message, language):
+    """Tras el sí, lo que dice Vita sale del recibo. El modelo llegó a negar un dato guardado."""
+    if message.name != "confirm_capture" or not isinstance(message.content, str):
+        return None
+    try:
+        result = json.loads(message.content)
+    except ValueError:
+        return None
+    if not isinstance(result, dict):
+        return None
+    en = language == "en"
+    if result.get("status") == "unavailable":
+        if result.get("code") in {"tool_timeout", "tool_unavailable"}:
+            rows = [{"status": "failed", "code": "tool_timeout"}]
+        elif result.get("code") == "vita_capture_summary_not_delivered":
+            return (
+                "The card is no longer open, so I didn't save it. Tell me again what to log."
+                if en
+                else "La tarjeta ya no está abierta y no lo guardé. Dime otra vez qué registro."
+            )
+        else:
+            return "I couldn't save it." if en else "No pude guardarlo."
+    else:
+        rows = result.get("results")
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        return None
+    if rows[0].get("status") == "recorded" and rows[0].get("receipt_id"):
+        return "Done, it's saved." if en else "Listo, ya quedó guardado."
+    if rows[0].get("code") in {"tool_timeout", "vita_capture_unavailable"}:
+        # Puede haberse guardado: ni se afirma ni se niega, y no se pide repetir la orden.
+        return (
+            "I can't tell yet if it was saved. Check your log before entering it again."
+            if en
+            else "Aún no sé si quedó guardado. Mira tu registro antes de anotarlo otra vez."
+        )
+    return "I couldn't save it." if en else "No pude guardarlo."
+
+
 def capture_confirmation(turn, language, report="", *, voice=False):
     """Summarize one pending proposal, never a saved record or a plan target."""
     if not turn:
@@ -395,6 +433,8 @@ def capture_confirmation(turn, language, report="", *, voice=False):
         return reminder_reply(turn[-1], language)
     if conflict := prn_conflict(turn[-1], language, report):
         return conflict
+    if voice and (outcome := _confirmed_capture(turn[-1], language)):
+        return outcome
     actions = proposal_actions(turn, language)
     if len(actions) != 1 or actions[0]["requiresAdditionalConfirmation"]:
         return None
