@@ -69,12 +69,22 @@
         const initial=slides(), index=current(initial), field=dose();
         const oldDose=field?.getAttribute("aria-valuenow");
         const oldFocus=document.activeElement;
+        const bubble=()=>document.querySelector(".vita-landing > .vita-speech");
+        const panel=()=>document.querySelector(".vita-panel-modal.show-modal .vita-panel");
+        const hint=bubble();
+        const ready=visible(hint) && !visible(panel());
+        const chat=hint?.querySelector('[data-vita-bubble="chat"]');
+        const dismiss=hint?.querySelector('[data-vita-bubble="dismiss"]');
         let hit;
         const click=e=>{hit=e.composedPath().find(el=>el instanceof Element &&
-          el.matches('[data-vita-read="community-tab"],.ex-week-day,[data-vita-calendar],.hm2-day-signal'))};
+          el.matches('[data-vita-read="community-tab"],.ex-week-day,[data-vita-calendar],.hm2-day-signal,[data-vita-bubble]'))};
         document.addEventListener("click",click,true);
         return ()=>{
           document.removeEventListener("click",click,true);
+          if(ready && hit && !hint.isConnected && !bubble()){
+            if(hit===chat && visible(panel()))return "chat_open";
+            if(hit===dismiss && !panel())return "bubble_hidden";
+          }
           const focus=document.activeElement;
           for(const [name,selector] of Object.entries(focusTargets)){
             if(focus!==oldFocus && focus?.matches(selector) && visible(focus) && focus.textContent.trim())
@@ -108,6 +118,13 @@
         await page.waitForFunction(()=>window.qaPilot?.loop);
         await expect.poll(()=>revision,{timeout:4000}).toBeGreaterThan(0);
 
+        if(task.bubbleFixture){
+          // Esperar la sugerencia de Inicio sin crear controles ni abrir el panel.
+          await page.locator('.vita-landing .vita-speech [data-vita-bubble="chat"]')
+            .waitFor({state:"visible",timeout:4000}).catch(error=>{
+              if(error.name!=="TimeoutError")throw error;
+            });
+        }
         if(task.backFixture){
           // Montar el historial antes de iniciar el turno evaluado. No contar la preparación.
           metrics.origin=await page.evaluate(()=>document.querySelector("[data-vita-screen]")?.dataset.vitaScreen);

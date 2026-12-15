@@ -108,3 +108,24 @@ def test_supplements_require_api_and_verified_product(case_id):
     assert judge(case, row) == "ok"
     row["backend"] = ["GET medications 403"]
     assert judge(case, row) == "lectura_no_verificada"
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+@pytest.mark.parametrize(
+    ("number", "action", "effect"),
+    [(138, "tap", "chat_open"), (140, "close", "bubble_hidden")],
+)
+def test_home_bubble_requires_specific_control_and_effect(language, number, action, effect):
+    case, row = sample(f"{language}-{number}", effect)
+    browser = row["browser"]
+    step = browser["actions"][0]
+    step["action"] = action
+    assert judge(case, row) == "ok"
+    for browser["effect"] in (None, "bubble_hidden" if number == 138 else "chat_open"):
+        assert judge(case, row) == "efecto_no_verificado"
+    browser["effect"] = effect
+    step["action"] = "close" if action == "tap" else "tap"
+    assert judge(case, row) == "estado_inesperado"
+    step["action"] = action
+    row["matched_ref"] = False
+    assert judge(case, row) == "referencia_incorrecta"
