@@ -677,7 +677,9 @@ def make_agent_node(
         if voice and protected and configurable.get("vita_ui_reply"):
             # El resultado local ya se verificó. No ejecutar la petición original por segunda vez.
             return {"messages": [AIMessage(
-                content=configurable["vita_ui_reply"], id=configurable["assistant_message_id"]
+                content=configurable["vita_ui_reply"], id=configurable["assistant_message_id"],
+                additional_kwargs={"vita_clarification": True}
+                if configurable.get("vita_clarification") else {},
             )]}
         from app.vita.actions import capture_confirmation, navigation_action
         from app.vita.workout import command, guide

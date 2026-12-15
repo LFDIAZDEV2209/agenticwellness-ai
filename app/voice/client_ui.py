@@ -160,6 +160,17 @@ solo clarify. Se hará una sola pregunta breve. No adivines el módulo a partir 
 ordinal, duración o filtro. Para clarify usa value = screen, activity, item o value según
 el dato faltante. «Muéstrame el viernes» → clarify screen (¿En qué plan?).
 «Completé 15 minutos» sin actividad o «marca leído» sin identificar aviso o mensaje → clarify.
+Un filtro de fechas sin módulo ("Filter to the last week"), un día suelto o un paso
+ordinal sin programa requieren clarify screen. Nunca infieras signos vitales por la duración.
+Si orden contiene solicitud y aclaración del titular, resuelve UNA intención completa.
+La aclaración rellena el dato faltante. Conserva el verbo y el resto de datos originales.
+Si ya está completo, devuelve el gesto o la captura directamente, sin preguntar ni navegar
+por separado. Una cancelación o nueva orden explícita reemplaza la anterior.
+Ejemplos de solicitud + aclaración: jueves + rutina de ejercicio → workout_Jueves,
+filtrar una semana + mis constantes → vitals_week, marcar leído + aviso → mark_read.
+Cambio de kcal del plato → meal_calories. Efecto escrito → medication_side_effect.
+Recordatorio redactado → medication_reminder. Consultar suplementos → list_supplements.
+Inspeccionar un push externo → answer sin gestos. Reanudar entrenamiento → workout_resume.
 Distingue el objetivo de los detalles de ejecución. Si identifica un control, clasifícalo
 aunque falte verificar su selección en pantalla. El dispositivo deberá resolver la referencia.
 Ejemplos: volver una pantalla → plan_back, ficha del contacto → contact_view, perfil del
@@ -223,9 +234,19 @@ Destinos:
 )
 
 
+def _pending_order(screen: str | dict, history: list) -> str:
+    # Solo en la primera decisión. El WebView nunca proporciona el turno pendiente.
+    if not history and isinstance(screen, dict):
+        pending = screen.get("pendingOrder")
+        if isinstance(pending, str) and 0 < len(pending) <= 160:
+            return pending
+    return ""
+
+
 async def plan_order(text: str, screen: str | dict, history: list) -> dict:
     """Interfaz común de voz y evaluación. Propaga errores del proveedor y del contrato."""
-    if blocked_appointment(text):
+    pending = _pending_order(screen, history)
+    if blocked_appointment(text) or (pending and blocked_appointment(f"{pending} {text}")):
         return {
             "intent": "blocked",
             "choice": None,
@@ -236,7 +257,10 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
             "tools": {},
         }
     view = history[-1][1].get("view", {}) if history else {}
-    if not history and isinstance(screen, dict) and isinstance(screen.get("contextDataOnly"), str):
+    if (
+        not pending and not history and isinstance(screen, dict)
+        and isinstance(screen.get("contextDataOnly"), str)
+    ):
         view = {"contextDataOnly": screen["contextDataOnly"]}
     if (
         not isinstance(view, dict)
@@ -265,8 +289,8 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
     request = HumanMessage(
         content=json.dumps(
             {
-                "orden": text,
-                "pantalla": screen if isinstance(screen, str) else "",
+                "orden": {"solicitud": pending, "aclaración": text} if pending else text,
+                "pantalla": screen if isinstance(screen, str) else screen.get("screen", ""),
                 "vista_no_confiable": control_view(projected),
                 "gestos": [a["action"] for a, _ in history][-15:],
             },
@@ -289,11 +313,11 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
         raise ValueError("invalid_plan")
     if isinstance(result, Sequence):
         result = result.expand()
-    decision = validated(result, text, projected)
+    decision = validated(result, f"{pending} {text}" if pending else text, projected)
     for step in decision["steps"]:
         if "ref" in step:
             step["ref"] = nodes[int(step["ref"][1:]) - 1]["ref"]
-    fallback = result.screen if isinstance(result, SemanticOrder) else screen
+    fallback = result.screen if isinstance(result, SemanticOrder) else view.get("screen", "")
     decision["screen"] = next((t for k, t in decision["plan"] if k == "navigate"), fallback)
     decision["goal"] = next((step["goal"] for step in decision["steps"] if "goal" in step), "")
     if history and not decision["choice"] and decision["intent"] == "clarify" and view.get("next"):
@@ -305,6 +329,11 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
         ):
             decision["choice"] = {"action": "observe", "offset": offset}
     if decision["intent"] == "clarify":
+        decision["field"] = (
+            result.steps[0].value
+            if result.steps[0].value in {"screen", "activity", "item", "value"}
+            else ""
+        )
         decision["question"] = {
             "screen": "¿En qué sección?",
             "activity": "¿Qué actividad hiciste?",
@@ -314,7 +343,29 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
     return decision
 
 
-async def choose(text, screen, history):
+def short_reply(decision: dict, english: bool) -> str | None:
+    """El modelo no dicta la pregunta ni puede usarla para pedir secretos."""
+    if decision["intent"] == "clarify":
+        if not english:
+            return decision["question"]
+        return {
+            "screen": "Which section?",
+            "activity": "Which activity did you do?",
+            "item": "Which item do you mean?",
+            "value": "Which value should I use?",
+        }.get(decision["field"], "Which detail or section do you mean?")
+    if decision["intent"] == "blocked":
+        return (
+            "You need to do that yourself in the app."
+            if english
+            else "Ese paso requiere que lo hagas tú en la aplicación."
+        )
+    if decision["intent"] == "stop":
+        return "I stopped." if english else "Me detuve."
+    return None
+
+
+async def choose(text, screen, history, *, reply=None, english=False):
     """Planificador sin herramientas de escritura, con salida estructurada y refs observadas."""
     if history and blocked_appointment(text):
         return None
@@ -336,7 +387,9 @@ async def choose(text, screen, history):
             or len(json.dumps(view, ensure_ascii=False).encode()) > 3200
         ):
             return None
-    elif protected_input_reason(text) or capture_query(text):
+    elif protected_input_reason(text) or (
+        not _pending_order(screen, history) and capture_query(text)
+    ):
         return None
     try:
         if history:
@@ -344,6 +397,12 @@ async def choose(text, screen, history):
             if resolved is not NotImplemented:
                 return resolved
         result = await plan_order(text, screen, history)
+        if reply is not None and not result["choice"]:
+            reply["text"] = short_reply(result, english)
+            if result["intent"] == "clarify":
+                reply["clarification"] = True
+            elif result["intent"] == "capture" and (pending := _pending_order(screen, history)):
+                reply["capture_order"] = f"{pending} {text}"
         if not history and result.get("goal"):
             return first_observation(result)
         return result["choice"]
