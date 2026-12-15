@@ -261,10 +261,22 @@ class Run:
             requiresAdditionalConfirmation=False,
         )
 
+    def browser_tasks(self):
+        return [
+            dict(
+                id=t["id"],
+                answer=t["answer"],
+                backFixture=(c.screen, c.op, c.target) == ("wellness-plan", "back", "Volver"),
+                contactFixture=(c.screen, c.op, c.target)
+                == ("wellness-emergency", "open", "Abrir contacto"),
+            )
+            for t, c in zip(self.tasks, self.cases, strict=True)
+        ]
+
     async def handle(self, op, data):
         if op == "tasks":
             if hasattr(self, "tasks"):
-                return [dict(id=t["id"], answer=t["answer"]) for t in self.tasks]
+                return self.browser_tasks()
             if self.budget:
                 self.tasks = await generate(self.cases, self.budget, self.out / "tasks.json")
             else:
@@ -277,7 +289,7 @@ class Run:
                     )
                     for c in self.cases
                 ]
-            return [dict(id=t["id"], answer=t["answer"]) for t in self.tasks]
+            return self.browser_tasks()
         if not self.active:
             self.begin()
         if data["id"] != self.active:

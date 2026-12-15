@@ -14,6 +14,11 @@
       await page.route("**/api/**",async route=>{
         const req=route.request(), path=new URL(req.url()).pathname;
         const reply=json=>route.fulfill({json});
+        // Solo la tarea de abrir una ficha existente necesita un contacto sintético.
+        if(task.contactFixture && req.method()==="GET" && path.endsWith("/patient-profile")){
+          return reply({patientId:id,firstName:"Paciente",lastName:"QA",
+            emergencyName:"QA Contact",emergencyRelationship:"Amigo",emergencyPhone:"+12025550102"});
+        }
         if(path.endsWith("/pilot/events")){
           if(!frame) await new Promise(resolve=>setTimeout(resolve,180));
           const steps=frame;
@@ -103,6 +108,17 @@
         await page.waitForFunction(()=>window.qaPilot?.loop);
         await expect.poll(()=>revision,{timeout:4000}).toBeGreaterThan(0);
 
+        if(task.backFixture){
+          // Montar el historial antes de iniciar el turno evaluado. No contar la preparación.
+          metrics.origin=await page.evaluate(()=>document.querySelector("[data-vita-screen]")?.dataset.vitaScreen);
+          const mounted=await page.evaluate(async()=>{
+            const loop=window.qaPilot.loop;
+            loop.begin("fixture-back");
+            const r=await loop.invoke({action:"observe",value:"wellness-plan"});
+            return r.status==="observed" && r.view?.screen==="wellness-plan";
+          });
+          if(!mounted || metrics.origin!=="home")metrics.fault="historial_no_montado";
+        }
         await page.evaluate(id=>window.qaPilot.loop.begin(id),task.id);
         const screen=()=>page.evaluate(()=>document.querySelector("[data-vita-screen]")?.dataset.vitaScreen);
         await page.waitForFunction(()=>document.querySelector("[data-vita-screen]")?.dataset.vitaScreen);
@@ -180,6 +196,13 @@
         metrics.cancelled=cancelled;
         metrics.screen=await screen()||"";
         metrics.panic=await page.locator(".overlay-panic.sos-screen:visible").count()>0;
+        if(task.contactFixture){
+          metrics.contactFocused=await page.evaluate(()=>{
+            const el=document.activeElement;
+            return !!el?.matches('.hm2-emg-summary[data-vita-section="contact"]') &&
+              el.getClientRects().length>0 && !el.closest('[hidden],[inert],[aria-hidden=true]');
+          });
+        }
         metrics.shortcuts=await page.locator(".hm2-shortcuts-panel:visible").count()>0;
         metrics.panel=await page.locator("#wl-diet-panel").first().getAttribute("aria-labelledby",{timeout:100}).catch(()=>null);
         if(metrics.screen==="wellness-vitals"){

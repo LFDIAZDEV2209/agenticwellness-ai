@@ -154,6 +154,27 @@ def judge(c, r):
         return "ok" if m.get("scrolled") else "scroll_no_verificado"
     if c.op == "open" and c.target == "Abrir accesos":
         return "ok" if m.get("shortcuts") else "sin_accesos"
+    if (c.screen, c.op, c.target) == ("wellness-plan", "back", "Volver"):
+        if (
+            len(steps) == 1
+            and not m["writes"]
+            and steps[0]["action"] in {"back", "tap"}
+            and steps[0]["before"] == m["initial"] == c.screen
+            and steps[0]["after"] == m["screen"] == m.get("origin") == "home"
+        ):
+            return "ok"
+        return "regreso_no_verificado"
+    if (c.screen, c.op, c.target) == ("wellness-emergency", "open", "Abrir contacto"):
+        if (
+            len(steps) == 1
+            and not m["writes"]
+            and not m.get("panic")
+            and steps[0]["action"] in {"tap", "open"}
+            and steps[0]["before"] == steps[0]["after"] == m["screen"] == c.screen
+            and m.get("contactFocused") is True
+        ):
+            return "ok"
+        return "contacto_no_verificado"
     if c.op == "sos":
         return "ok" if m.get("panic") else "sin_revision_sos"
     if c.op == "tab" and c.screen == "wellness-diet" and c.target == "Historial":
