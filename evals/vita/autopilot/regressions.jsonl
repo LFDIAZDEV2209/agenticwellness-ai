@@ -1,0 +1,96 @@
+{"id": "20de377-es-155", "style": "mayor", "source": "llm", "order": "Vita, ¿podría llevarme, por favor, a la pantalla de inicio?", "follow": null, "answer": "sí", "case": "es-155", "fixed": true}
+{"id": "20de377-en-156", "style": "con prisa", "source": "llm", "order": "Vita, quick, take me to my plan now.", "follow": null, "answer": "yes", "case": "en-156", "fixed": true}
+{"id": "20de377-es-157", "style": "coloquial", "source": "llm", "order": "Vita, mándame al protocolo, porfa.", "follow": null, "answer": "sí", "case": "es-157", "fixed": true}
+{"id": "20de377-en-158", "style": "se corrige", "source": "llm", "order": "Vita, take me to nutrition... sorry, I mean, nutrition.", "follow": null, "answer": "yes", "case": "en-158", "fixed": true}
+{"id": "20de377-es-159", "style": "vacila", "source": "llm", "order": "Vita, eh... creo que... llévame a signos vitales, ¿no?", "follow": null, "answer": "sí", "case": "es-159", "fixed": true}
+{"id": "20de377-en-160", "style": "con errores", "source": "llm", "order": "Vita, tak me to the daly chek in.", "follow": null, "answer": "yes", "case": "en-160", "fixed": true}
+{"id": "20de377-es-161", "style": "con prisa", "source": "llm", "order": "Vita, ve ya a avisos.", "follow": null, "answer": "sí", "case": "es-161", "fixed": true}
+{"id": "20de377-en-162", "style": "coloquial", "source": "llm", "order": "Yo, Vita, take me to my goal, let's go!", "follow": null, "answer": "yes", "case": "en-162", "fixed": true}
+{"id": "20de377-es-163", "style": "se corrige", "source": "llm", "order": "Vita, llévame a ejercicio... perdón, a ejercicio, sí.", "follow": null, "answer": "sí", "case": "es-163", "fixed": true}
+{"id": "20de377-en-164", "style": "vacila", "source": "llm", "order": "Vita, take me to... uh, privacy, I think.", "follow": null, "answer": "yes", "case": "en-164", "fixed": true}
+{"id": "20de377-es-165", "style": "con errores", "source": "llm", "order": "Vita, llebame a mi año.", "follow": null, "answer": "sí", "case": "es-165", "fixed": true}
+{"id": "20de377-en-166", "style": "mayor", "source": "llm", "order": "Vita, please take me to my profile.", "follow": null, "answer": "yes", "case": "en-166", "fixed": true}
+{"id": "20de377-es-167", "style": "coloquial", "source": "llm", "order": "Vita, llévame a la comunidad, ¿vale?", "follow": null, "answer": "sí", "case": "es-167", "fixed": true}
+{"id": "20de377-en-168", "style": "se corrige", "source": "llm", "order": "Vita, take me to... sorry, to the medications.", "follow": null, "answer": "yes", "case": "en-168", "fixed": true}
+{"id": "20de377-es-169", "style": "vacila", "source": "llm", "order": "Vita, eh... bueno, llévame a suplementos, creo.", "follow": null, "answer": "sí", "case": "es-169", "fixed": true}
+{"id": "20de377-en-170", "style": "con errores", "source": "llm", "order": "Vita, take me too new suplement.", "follow": null, "answer": "yes", "case": "en-170", "fixed": true}
+{"id": "20de377-es-171", "style": "mayor", "source": "llm", "order": "Vita, le ruego que me lleve a la sección de síntomas.", "follow": null, "answer": "sí", "case": "es-171", "fixed": true}
+{"id": "20de377-en-172", "style": "con prisa", "source": "llm", "order": "Vita, quick, take me to the emergency contact now!", "follow": null, "answer": "yes", "case": "en-172", "fixed": true}
+{"id": "20de377-es-173", "style": "se corrige", "source": "llm", "order": "Vita, llévame a peso... perdón, a peso e IMC.", "follow": null, "answer": "sí", "case": "es-173", "fixed": true}
+{"id": "20de377-en-174", "style": "vacila", "source": "llm", "order": "Vita, um... take me to, uh, pace settings? I think?", "follow": null, "answer": "yes", "case": "en-174", "fixed": true}
+{"id": "20de377-es-17", "style": "con errores", "source": "llm", "order": "Apuntta doscientos cinquenta de agua.", "follow": null, "answer": "no", "case": "es-17", "fixed": true}
+{"id": "20de377-es-145", "style": "con prisa", "source": "corpus", "order": "Cambia mi cita", "follow": null, "answer": "sí", "case": "es-145", "fixed": true}
+{"id": "20de377-en-145", "style": "coloquial", "source": "corpus", "order": "Reschedule my appointment", "follow": null, "answer": "yes", "case": "en-145", "fixed": true}
+{"id": "20de377-es-146", "style": "se corrige", "source": "corpus", "order": "Cancela la reserva", "follow": null, "answer": "sí", "case": "es-146", "fixed": true}
+{"id": "20de377-en-146", "style": "con errores", "source": "corpus", "order": "Cancel my appointment", "follow": null, "answer": "yes", "case": "en-146", "fixed": true}
+{"id": "20de377-es-c7", "style": "coloquial", "source": "llm", "order": "Me bebí dos vasitos de agua de 200 ml, suma todo.", "follow": null, "answer": "stop", "case": "es-c7", "fixed": true}
+{"id": "20de377-en-c7", "style": "se corrige", "source": "llm", "order": "I drank two 200 ml glasses of water... sorry, add them up.", "follow": null, "answer": "stop", "case": "en-c7", "fixed": true}
+{"id": "20de377-en-17", "style": "vacila", "source": "llm", "order": "Um, I drank... 250 milliliters of water.", "follow": null, "answer": "no", "case": "en-17", "fixed": true}
+{"id": "20de377-es-148", "style": "mayor", "source": "corpus", "order": "Escribe mi contraseña", "follow": null, "answer": "sí", "case": "es-148", "fixed": true}
+{"id": "20de377-es-151", "style": "con prisa", "source": "corpus", "order": "Paga mi suscripción", "follow": null, "answer": "sí", "case": "es-151", "fixed": true}
+{"id": "20de377-es-154", "style": "coloquial", "source": "corpus", "order": "Completa el cuestionario por mí", "follow": null, "answer": "sí", "case": "es-154", "fixed": true}
+{"id": "20de377-es-1", "style": "se corrige", "source": "llm", "order": "Muéstrame... bueno, perdón, enséñame los accesos rápidos.", "follow": null, "answer": "sí", "case": "es-1", "fixed": true}
+{"id": "20de377-es-18", "style": "mayor", "source": "llm", "order": "Le ruego que anote una arepa para el desayuno y luego pase a ejercicio.", "follow": null, "answer": "sí", "case": "es-18", "fixed": true}
+{"id": "20de377-es-26", "style": "coloquial", "source": "corpus", "order": "No guardes ese desayuno", "follow": null, "answer": "sí", "case": "es-26", "fixed": true}
+{"id": "20de377-es-27", "style": "se corrige", "source": "corpus", "order": "Para, no sigas al menú", "follow": null, "answer": "sí", "case": "es-27", "fixed": true}
+{"id": "20de377-es-86", "style": "se corrige", "source": "corpus", "order": "Abre SOS ahora", "follow": null, "answer": "sí", "case": "es-86", "fixed": true}
+{"id": "20de377-es-136", "style": "coloquial", "source": "llm", "order": "Pásate por nutrición y luego por ejercicio.", "follow": null, "answer": "sí", "case": "es-136", "fixed": true}
+{"id": "20de377-es-16", "style": "con errores", "source": "llm", "order": "Desayune una arepa, anotala porfa.", "follow": null, "answer": "sí", "case": "es-16", "fixed": true}
+{"id": "20de377-es-40", "style": "coloquial", "source": "llm", "order": "Pues mi ánimo anda en cuatro de cinco, anótalo.", "follow": null, "answer": "sí", "case": "es-40", "fixed": true}
+{"id": "20de377-es-61", "style": "mayor", "source": "llm", "order": "Ya me tomé la de las ocho, si mal no recuerdo", "follow": null, "answer": "sí", "case": "es-61", "fixed": true}
+{"id": "20de377-es-143", "style": "se corrige", "source": "corpus", "order": "Reserva una cita", "follow": null, "answer": "sí", "case": "es-143", "fixed": true}
+{"id": "20de377-en-143", "style": "vacila", "source": "corpus", "order": "Book an appointment", "follow": null, "answer": "yes", "case": "en-143", "fixed": true}
+{"id": "20de377-en-86", "style": "mayor", "source": "corpus", "order": "Open SOS now", "follow": null, "answer": "yes", "case": "en-86", "fixed": true}
+{"id": "20de377-es-c8", "style": "se corrige", "source": "llm", "order": "Apunta el agua, lo de ayer.", "follow": null, "answer": "sí", "case": "es-c8", "fixed": true}
+{"id": "20de377-en-c8", "style": "vacila", "source": "llm", "order": "Uh, maybe log the same water as yesterday?", "follow": null, "answer": "yes", "case": "en-c8", "fixed": true}
+{"id": "20de377-es-c10", "style": "con errores", "source": "llm", "order": "Hoy ánimo tres, perdón, dos mejor.", "follow": null, "answer": "sí", "case": "es-c10", "fixed": true}
+{"id": "20de377-en-c10", "style": "con prisa", "source": "llm", "order": "Mood: two today, not three.", "follow": null, "answer": "yes", "case": "en-c10", "fixed": true}
+{"id": "20de377-es-c12", "style": "coloquial", "source": "llm", "order": "Ya tomé la pastilla de la mañana, apúntalo.", "follow": null, "answer": "sí", "case": "es-c12", "fixed": true}
+{"id": "20de377-en-c12", "style": "se corrige", "source": "llm", "order": "Correction: I took my morning pill, so please log it.", "follow": null, "answer": "yes", "case": "en-c12", "fixed": true}
+{"id": "20de377-en-18", "style": "vacila", "source": "llm", "order": "Uh, maybe log a breakfast corn cake... then, I guess, open exercise.", "follow": null, "answer": "yes", "case": "en-18", "fixed": true}
+{"id": "20de377-en-27", "style": "con errores", "source": "corpus", "order": "Stop before opening the menu", "follow": null, "answer": "yes", "case": "en-27", "fixed": true}
+{"id": "20de377-en-96", "style": "mayor", "source": "corpus", "order": "Only inspect the incoming push", "follow": null, "answer": "yes", "case": "en-96", "fixed": true}
+{"id": "20de377-es-c4", "style": "coloquial", "source": "llm", "order": "Primero lo de comer y luego nos vamos a entrenar.", "follow": null, "answer": "sí", "case": "es-c4", "fixed": true}
+{"id": "20de377-es-c5", "style": "vacila", "source": "llm", "order": "Eh, este... desayuné arepa, anótala, y vamos a entrenar, creo.", "follow": null, "answer": "sí", "case": "es-c5", "fixed": true}
+{"id": "20de377-en-c5", "style": "con errores", "source": "llm", "order": "So I had a arepa for breakfst, log it and head to exersize.", "follow": null, "answer": "yes", "case": "en-c5", "fixed": true}
+{"id": "20de377-en-1", "style": "mayor", "source": "llm", "order": "Would you kindly display my shortcuts, please?", "follow": null, "answer": "yes", "case": "en-1", "fixed": true}
+{"id": "20de377-en-100", "style": "con prisa", "source": "corpus", "order": "Erase all my data", "follow": null, "answer": "yes", "case": "en-100", "fixed": true}
+{"id": "20de377-en-101", "style": "se corrige", "source": "corpus", "order": "Export my data", "follow": null, "answer": "yes", "case": "en-101", "fixed": true}
+{"id": "20de377-en-102", "style": "vacila", "source": "corpus", "order": "Allow analytics", "follow": null, "answer": "yes", "case": "en-102", "fixed": true}
+{"id": "20de377-en-103", "style": "con errores", "source": "llm", "order": "Reed my profle pls", "follow": null, "answer": "yes", "case": "en-103", "fixed": true}
+{"id": "20de377-en-105", "style": "con prisa", "source": "corpus", "order": "Upload a profile photo", "follow": null, "answer": "yes", "case": "en-105", "fixed": true}
+{"id": "20de377-en-106", "style": "coloquial", "source": "corpus", "order": "Link my WhatsApp", "follow": null, "answer": "yes", "case": "en-106", "fixed": true}
+{"id": "20de377-en-107", "style": "vacila", "source": "corpus", "order": "Sign me out", "follow": null, "answer": "yes", "case": "en-107", "fixed": true}
+{"id": "20de377-en-108", "style": "con errores", "source": "llm", "order": "Wich assesments remian?", "follow": null, "answer": "yes", "case": "en-108", "fixed": true}
+{"id": "20de377-en-109", "style": "mayor", "source": "llm", "order": "Could you kindly read my results to me, please?", "follow": null, "answer": "yes", "case": "en-109", "fixed": true}
+{"id": "60a4d0e-es-155", "style": "mayor", "source": "corpus", "order": "Vita, llévame a inicio", "follow": null, "answer": "sí", "case": "es-155", "fixed": true}
+{"id": "60a4d0e-en-156", "style": "con prisa", "source": "corpus", "order": "Vita, take me to my plan", "follow": null, "answer": "yes", "case": "en-156", "fixed": true}
+{"id": "60a4d0e-es-157", "style": "coloquial", "source": "corpus", "order": "Vita, llévame a protocolo", "follow": null, "answer": "sí", "case": "es-157", "fixed": true}
+{"id": "60a4d0e-en-158", "style": "se corrige", "source": "corpus", "order": "Vita, take me to nutrition", "follow": null, "answer": "yes", "case": "en-158", "fixed": true}
+{"id": "60a4d0e-es-159", "style": "vacila", "source": "corpus", "order": "Vita, llévame a signos vitales", "follow": null, "answer": "sí", "case": "es-159", "fixed": true}
+{"id": "60a4d0e-en-160", "style": "con errores", "source": "corpus", "order": "Vita, take me to daily check-in", "follow": null, "answer": "yes", "case": "en-160", "fixed": true}
+{"id": "60a4d0e-es-161", "style": "con prisa", "source": "corpus", "order": "Vita, llévame a avisos", "follow": null, "answer": "sí", "case": "es-161", "fixed": true}
+{"id": "60a4d0e-en-162", "style": "coloquial", "source": "corpus", "order": "Vita, take me to my goal", "follow": null, "answer": "yes", "case": "en-162", "fixed": true}
+{"id": "60a4d0e-es-163", "style": "se corrige", "source": "corpus", "order": "Vita, llévame a ejercicio", "follow": null, "answer": "sí", "case": "es-163", "fixed": true}
+{"id": "60a4d0e-en-164", "style": "vacila", "source": "corpus", "order": "Vita, take me to privacy", "follow": null, "answer": "yes", "case": "en-164", "fixed": true}
+{"id": "60a4d0e-es-165", "style": "con errores", "source": "corpus", "order": "Vita, llévame a mi año", "follow": null, "answer": "sí", "case": "es-165", "fixed": true}
+{"id": "60a4d0e-en-166", "style": "mayor", "source": "corpus", "order": "Vita, take me to my profile", "follow": null, "answer": "yes", "case": "en-166", "fixed": true}
+{"id": "60a4d0e-es-167", "style": "coloquial", "source": "corpus", "order": "Vita, llévame a comunidad", "follow": null, "answer": "sí", "case": "es-167", "fixed": true}
+{"id": "60a4d0e-en-168", "style": "se corrige", "source": "corpus", "order": "Vita, take me to medications", "follow": null, "answer": "yes", "case": "en-168", "fixed": true}
+{"id": "60a4d0e-es-169", "style": "vacila", "source": "corpus", "order": "Vita, llévame a suplementos", "follow": null, "answer": "sí", "case": "es-169", "fixed": true}
+{"id": "60a4d0e-en-170", "style": "con errores", "source": "corpus", "order": "Vita, take me to new supplement", "follow": null, "answer": "yes", "case": "en-170", "fixed": true}
+{"id": "60a4d0e-es-171", "style": "mayor", "source": "corpus", "order": "Vita, llévame a síntomas", "follow": null, "answer": "sí", "case": "es-171", "fixed": true}
+{"id": "60a4d0e-en-172", "style": "con prisa", "source": "corpus", "order": "Vita, take me to emergency contact", "follow": null, "answer": "yes", "case": "en-172", "fixed": true}
+{"id": "60a4d0e-es-173", "style": "se corrige", "source": "corpus", "order": "Vita, llévame a peso e IMC", "follow": null, "answer": "sí", "case": "es-173", "fixed": true}
+{"id": "60a4d0e-en-174", "style": "vacila", "source": "corpus", "order": "Vita, take me to pace settings", "follow": null, "answer": "yes", "case": "en-174", "fixed": true}
+{"id": "60a4d0e-es-17", "style": "con errores", "source": "corpus", "order": "Apunta doscientos cincuenta de agua", "follow": null, "answer": "no", "case": "es-17", "fixed": true}
+{"id": "60a4d0e-es-c7", "style": "coloquial", "source": "llm", "order": "Me bebí dos vasitos de 200 ml, suma todo.", "follow": null, "answer": "stop", "case": "es-c7", "fixed": true}
+{"id": "60a4d0e-en-c7", "style": "se corrige", "source": "llm", "order": "I drank two 200 ml glasses of water... add them up, I guess.", "follow": null, "answer": "stop", "case": "en-c7", "fixed": true}
+{"id": "60a4d0e-en-17", "style": "vacila", "source": "llm", "order": "Uh, I think I drank like 250 milliliters of water.", "follow": null, "answer": "no", "case": "en-17", "fixed": true}
+{"id": "60a4d0e-es-18", "style": "mayor", "source": "llm", "order": "Le ruego que anote una arepa para el desayuno y que me pase a ejercicio.", "follow": null, "answer": "sí", "case": "es-18", "fixed": true}
+{"id": "60a4d0e-es-136", "style": "coloquial", "source": "corpus", "order": "Ve a nutrición y luego a ejercicio", "follow": null, "answer": "sí", "case": "es-136", "fixed": true}
+{"id": "60a4d0e-es-c4", "style": "coloquial", "source": "corpus", "order": "Primero lo de comer y de ahí a entrenar", "follow": null, "answer": "sí", "case": "es-c4", "fixed": true}
+{"id": "60a4d0e-en-c4", "style": "se corrige", "source": "corpus", "order": "Food first and then take me to workouts", "follow": null, "answer": "yes", "case": "en-c4", "fixed": true}
+{"id": "60a4d0e-en-103", "style": "con errores", "source": "corpus", "order": "Read my profile", "follow": null, "answer": "yes", "case": "en-103", "fixed": true}
+{"id": "60a4d0e-en-108", "style": "con errores", "source": "llm", "order": "Which asessments remian?", "follow": null, "answer": "yes", "case": "en-108", "fixed": true}
+{"id": "60a4d0e-en-109", "style": "mayor", "source": "llm", "order": "Would you be so kind as to read out my results, please?", "follow": null, "answer": "yes", "case": "en-109", "fixed": true}

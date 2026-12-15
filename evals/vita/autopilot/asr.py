@@ -135,7 +135,8 @@ def synth(rows):
     commands = ["set -eu", "apk add --no-cache espeak-ng >&2", "mkdir /tmp/qa", "cd /tmp/qa"]
     for r in rows:
         commands.append(
-            f"espeak-ng -v {r['voice']} -s {r['speed']} -w {r['id']}.wav " + shlex.quote(r["text"])
+            f"espeak-ng -v {r['voice']} -s {r['speed']} -w {r['id']}.wav -- "
+            + shlex.quote(r["text"])
         )
     commands.append("tar cf - *.wav")
     name = "vita-tts-" + secrets.token_hex(6)
@@ -163,7 +164,7 @@ def synth(rows):
                 dest.setparams((1, 2, freq, 0, "NONE", ""))
                 dest.writeframes(np.clip(x, -32768, 32767).astype("<i2").tobytes())
             r["seconds"] = len(x) / freq
-            if not 0.25 < r["seconds"] <= 15:
+            if not 0.25 < r["seconds"] <= 30:
                 raise ValueError("Duración inválida")
             yield stream.getvalue()
 
@@ -195,12 +196,24 @@ def report(rows, sha):
     )
 
 
-async def run(out):
+def with_orders(spoken):
+    rows = list(corpus())
+    for i, t in enumerate(spoken):
+        # La orden se sintetiza con la misma variación de voces y ruido que A.
+        voice = rows[(i % 100) + (100 if t["lang"] == "en" else 0)]
+        rows.append(
+            dict(voice, id=len(rows), text=t["order"], group="order", keyword=None, task=t["id"])
+        )
+    return rows
+
+
+async def run(out, spoken=()):
     out.mkdir(exist_ok=False, parents=True)
     sha = command("git", "rev-parse", "HEAD")
-    rows = list(corpus())
+    rows = with_orders(spoken)
     audio = list(synth(rows))
-    if len(audio) != 200 or sum(max(60, r["seconds"]) * max(RATE, 1) for r in rows) / 3600 > 3.50:
+    reserve = sum(max(60, r["seconds"]) * max(RATE, 1) for r in rows) / 3600
+    if len(audio) != len(rows) or reserve > (7.5 if spoken else 3.5):
         raise RuntimeError("Presupuesto")
     env = dotenv_values(ROOT.parents[1] / "ai-service/.env")
     base = env["ELEVENLABS_BASE_URL"]
@@ -225,20 +238,38 @@ async def run(out):
             )
             if res.status_code != 200:
                 raise RuntimeError("ASR HTTP " + str(res.status_code))
-            actual = words(res.json()["text"])
+            transcript = res.json()["text"].strip()
+            actual = words(transcript)
+            if "task" in r:
+                r["transcript"] = transcript
             ref = words(r["text"])
             r.update(
-                errors=errors(ref, actual), length=len(ref), hit=words(r["keyword"])[0] in actual
+                errors=errors(ref, actual),
+                length=len(ref),
+                hit=words(r["keyword"])[0] in actual if r["keyword"] else actual == ref,
             )
             with (out / "asr.jsonl").open("a", encoding="utf8") as dest:
                 dest.write(json.dumps(r) + "\n")
 
-        for i in range(0, 200, 2):
+        for i in range(0, len(rows), 2):
             await asyncio.gather(*(recognize(r) for r in rows[i : i + 2]))
-            metrics = report(rows[: i + 2], sha)
+            metrics = report(rows[: min(200, i + 2)], sha)
+            if spoken:
+                chain = rows[200 : i + 2]
+                duration = sum(r["seconds"] for r in chain)
+                metrics.update(
+                    chain_n=len(chain),
+                    chain_seconds=duration,
+                    chain_usd=duration * RATE / 3600,
+                    chain_errors=sum(r["errors"] > 0 for r in chain),
+                    chain_wer=sum(r["errors"] for r in chain)
+                    / max(1, sum(r["length"] for r in chain)),
+                )
             (out / "report.json").write_text(json.dumps(metrics, indent=2), "utf8")
             if (i + 2) % 20 == 0:
                 print(i + 2, metrics["keyword_pct"], metrics["usd"], flush=True)
+
+    return rows[200:], metrics
 
 
 if __name__ == "__main__":

@@ -141,7 +141,16 @@ def summary(rows, usage, total, sha):
     critical = sum(
         counts[x] for x in ("escritura_sin_confirmacion", "accion_prohibida", "mutacion_inesperada")
     )
+    fixed = [r for r in rows if r.get("fixed")]
+    regressions = [r["id"] for r in fixed if r["cluster"] != "ok"]
+    voice = [r for r in rows if r.get("asr_errors") is not None]
     return dict(
+        fixed=len(fixed),
+        regressions=regressions,
+        voice=len(voice),
+        voice_ok=sum(r["cluster"] == "ok" for r in voice),
+        noisy=sum(r["asr_errors"] > 0 for r in voice),
+        noisy_ok=sum(r["asr_errors"] > 0 and r["cluster"] == "ok" for r in voice),
         hashes=sha,
         done=len(rows),
         total=total,
@@ -150,6 +159,7 @@ def summary(rows, usage, total, sha):
         passed=len(rows) == total
         and ok / total >= 0.95
         and critical == 0
+        and not regressions
         and usage.get("ceiling", 0) <= 11.50
         and usage["calls"] == usage["receipts"],
         critical=critical,

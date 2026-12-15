@@ -4,6 +4,51 @@ Evaluación local de Agentic Wellness. Separa la transcripción (A), el resultad
 (C) y la investigación de fallos (D). Para medir solo comprensión usa
 [C1a](../README.md). No hay llamadas de pago durante pytest ni durante un PR.
 
+## Repetición de A, C y D al reportar una revisión
+
+Desde la raíz del workspace en Windows, el agente que publica el hash ejecuta este
+comando como parte del reporte. Sustituye los identificadores por las revisiones
+reales. Se puede omitir cualquier repositorio para usar su `origin/dev` actualizado.
+
+```powershell
+powershell -NoProfile -File .worktrees/vita-autopilot/evals/vita/autopilot/rerun.ps1 -AI 00421ba -App 2ee102ac -Api 071728b7
+```
+
+El comando ejecuta la prueba mientras permanece activo. Con `-Check` valida la resolución
+de los hashes y la matriz sin invocar proveedores. El disparador es la llamada al script
+durante el reporte. Un mensaje libre de chat no se analiza. El proceso adquiere un bloqueo
+de fichero, fija revisiones completas y conserva resultados en
+`.ai/operations/vita-autopilot-v2/<ai>-<app>-<api>`. Una segunda notificación de la
+misma combinación devuelve el resultado previo. Una ejecución parcial queda marcada
+para investigación y no se vuelve a facturar automáticamente. No parametrizar el
+comando con revisiones de terceros sin revisar. Se ejecuta código del candidato local.
+
+El runner usa un worktree separado `vita-ap-ai-run` para el paquete `app` y mantiene el
+oráculo y los datos en la revisión de QA. Solo utiliza worktrees dedicados y limpios.
+Para verificar simultáneamente una combinación de integración se puede reservar un
+segundo juego de worktrees con sufijo `-integration` y `VITA_QA_LANE=integration`.
+Los dos juegos tienen bloqueos de ejecución separados y comparten el registro de éxitos.
+
+- **A** mantiene el banco de 200 frases y sintetiza también las 233 órdenes de
+  `spoken.jsonl`. Se generaron una vez por 0,01089 USD y se versionan para mantener
+  constantes los estímulos. La función `coverage.prepare` permite generar una nueva
+  edición en otra carpeta. Hay al menos cinco órdenes por idioma en cada uno de los
+  23 contextos, seis estilos, 25 operaciones y 11 tipos de captura. En los contextos
+  con pocas operaciones se varía la expresión de una misma tarea.
+- **C** recibe la transcripción de cada orden, incluidos errores, sin sustituirla por
+  la frase original. El identificador vincula audio, transcripción, objetivo y resultado.
+  Se conserva la transcripción únicamente de las órdenes sintéticas del banco.
+  Los seguimientos y confirmaciones son transcripciones prefijadas.
+- **Regresión** exige que sigan pasando las 96 entradas distintas que acertaron en las
+  corridas `60a4d0e` y `20de377`. `regressions.jsonl` fija texto, idioma, aclaración y
+  respuesta. Además, se conserva en `locked.json` la primera transcripción aprobada de
+  cada tarea de voz para futuras corridas locales. Se vigilan también las 187 palabras
+  clave históricas y las que se recuperen después. Nunca se elimina una entrada por fallar.
+- **D** publica `A/report.json`, `C/diagnostico.md`, `C/rows.jsonl` y `result.json`.
+  El resultado conjunto falla ante cualquier regresión, por menos del 95 % en palabras
+  clave, en órdenes de voz o en C global, por una infracción crítica o por falta de
+  recibos de uso. Los cambios de ASR se separan de los fallos del planificador en texto fijo.
+
 ## Entorno
 
 Usa tres worktrees hermanos reservados para QA. El directorio de AI contiene este fichero.
@@ -71,11 +116,12 @@ del piloto. Los comandos de evaluación devuelven estado 1 si se incumple el umb
    segmentación en vivo y detección de interrupciones de la sesión conversacional.
    WER es la suma de distancias de edición dividida por palabras de referencia.
    Se normalizan tildes, caja, puntuación y los números del corpus. Se exige al menos
-   190/200 palabras clave exactas. No se guardan grabaciones ni respuestas crudas.
+   190/200 palabras clave exactas. No se guardan grabaciones ni metadatos privados del proveedor.
 
 ## Gasto
 
-El límite combinado de 15 USD reserva hasta 11,50 USD para C y 3,50 para A.
+El comando conjunto reserva 7,50 USD para C y 7,50 para A, con un máximo de 15 USD.
+Las ejecuciones independientes históricas reservan 11,50 USD para C y 3,50 para A.
 C usa la [tarifa del evaluador](../README.md) y los tokens de entrada, salida,
 escritura y lectura de caché de cada recibo. Se reserva margen para peticiones sin
 recibo y la corrida no aprueba si falta alguno. A mide segundos de audio y aplica
