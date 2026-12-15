@@ -87,6 +87,9 @@ def test_incomplete_batch_does_not_publish_partial_proposal():
     [
         ("Uh, maybe log the same water as yesterday?",
          "Ayer / yesterday: agua / water 350 ml", 350),
+        ("Apunta el agua, lo de ayer.", "Ayer / yesterday: agua / water 350 ml", 350),
+        ("Apunta el agua, lo de ayer.", "Ayer: agua 350 ml y 500 ml", None),
+        ("No apuntes el agua, lo de ayer.", "Ayer: agua 350 ml", None),
         ("De agua, apunta lo de ayer", "Ayer: agua 425 ml", 425),
         ("Record the same amount of water as yesterday", "Yesterday: water 200 ml", 200),
         ("Log the same water as yesterday", "Yesterday: water 5001 ml", None),

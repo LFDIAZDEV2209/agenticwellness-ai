@@ -99,7 +99,7 @@ _REPEAT_WATER = re.compile(
     r"(?:(?:uh|um|maybe|please|eh|por favor)\s+)*"
     r"(?:(?:log|record|add|track) (?:the )?(?:same (?:amount of )?water as yesterday"
     r"|water (?:like|as) yesterday)|(?:de agua )?(?:apunta|registra|anota|agrega) "
-    r"(?:el agua de ayer|la misma (?:cantidad de )?agua (?:que|de) ayer|lo de ayer de agua)"
+    r"(?:el agua (?:lo )?de ayer|la misma (?:cantidad de )?agua (?:que|de) ayer|lo de ayer de agua)"
     r"|de agua (?:apunta|registra|anota) lo de ayer)"
 )
 _WATER_DATA = re.compile(

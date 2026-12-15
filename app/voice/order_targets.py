@@ -67,7 +67,10 @@ _OBJECTS = {
 }
 _VERBS = {verb: code for code, rule in BLOCKED_APPOINTMENTS.items() for verb in rule.verbs}
 _PAIR = BlockedCapability(
-    ("Emparejar", "Pair", "Emparejar dispositivo", "Pair device", "Pair watch"),
+    (
+        "Emparejar", "Pair", "Emparejar dispositivo", "Pair device", "Pair watch",
+        "Vincular WhatsApp", "Link WhatsApp",
+    ),
     (
         "pair",
         "empareja",
@@ -118,7 +121,7 @@ def blocked_mutation(text: str) -> str | None:
         for token in words[i + 1 : i + 6]:
             if token in {"y", "and", "luego", "then", "pero", "but"}:
                 break
-            if token in _DEVICES:
+            if token in _DEVICES or token == "whatsapp":
                 return "pair"
     return blocked_appointment(text)
 
