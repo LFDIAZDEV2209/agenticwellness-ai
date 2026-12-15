@@ -674,6 +674,11 @@ def make_agent_node(
             # La entrega oral cierra las políticas de sistema; los datos del
             # perfil/documentos no convierten un resumen en una lectura completa.
             system_blocks.append(VOICE_DELIVERY_POLICY)
+            if protected:
+                from app.vita.capture import OTHER_CALL_POLICY, other_call_proposal
+
+                if other_call_proposal(state["messages"], configurable.get("voice_session_id")):
+                    system_blocks.append(OTHER_CALL_POLICY)
 
         turn = state["messages"][state.get("turn_start_index", 0) :]
         scope, data = current_motor_read(turn) if protected else (None, {})

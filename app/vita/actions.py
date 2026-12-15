@@ -358,10 +358,39 @@ def _spoken_confirmation(kind, fields, language):
     return f"Can you confirm logging {what}?" if en else f"¿Confirmas que registre {what}?"
 
 
+def _rejected_proposal(message, language):
+    """Sin propuesta no hay nada que confirmar: el modelo no decide esta respuesta."""
+    if message.name not in _FIELDS or not isinstance(message.content, str):
+        return None
+    try:
+        result = json.loads(message.content)
+    except ValueError:
+        return None
+    if not isinstance(result, dict) or result.get("status") != "unavailable":
+        return None
+    if result.get("code") == "vita_capture_enrollment_unavailable":
+        return (
+            "I couldn't log it. Your account doesn't have an active plan for this record yet. "
+            "Nothing was saved."
+            if language == "en"
+            else "No pude registrarlo. Tu cuenta aún no tiene un plan activo para ese dato. "
+            "No guardé nada."
+        )
+    if result.get("code") in {"vita_capture_unavailable", "tool_timeout"}:
+        return (
+            "I couldn't prepare that record. Nothing was saved. Please tell me again."
+            if language == "en"
+            else "No pude preparar ese registro. No guardé nada. Dímelo otra vez, por favor."
+        )
+    return None
+
+
 def capture_confirmation(turn, language, report="", *, voice=False):
     """Summarize one pending proposal, never a saved record or a plan target."""
     if not turn:
         return None
+    if voice and (rejected := _rejected_proposal(turn[-1], language)):
+        return rejected
     if turn[-1].name == "snooze_dose":
         return reminder_reply(turn[-1], language)
     if conflict := prn_conflict(turn[-1], language, report):
