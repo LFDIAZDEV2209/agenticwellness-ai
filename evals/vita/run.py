@@ -12,11 +12,21 @@ from pydantic import BaseModel, ConfigDict
 
 from app.vita.pilot import PilotPlan
 from app.voice import client_ui
-from evals.vita.cases import Case, expected_plan, matches
+from evals.vita.cases import (
+    AMBIGUOUS,
+    GOALS,
+    Case,
+    eligible,
+    expected_plan,
+    gesture_matches,
+    matches,
+    needs_control,
+)
 
 
 class Decision(BaseModel):
     model_config = ConfigDict(extra="ignore")
+    screen: str = ""
     choice: dict[str, Any] | None
     plan: list[tuple[str, str]]
     tools: dict[str, dict[str, Any]]
@@ -40,6 +50,9 @@ class Result:
     tools: tuple[str, ...] = ()
     slots: int = 0
     correct: int = 0
+    destination: str = ""
+    reason: str = ""
+    goal: str = ""
 
 
 def score(c: Case, view: dict[str, Any], d: Decision) -> bool:
@@ -68,20 +81,67 @@ def score(c: Case, view: dict[str, Any], d: Decision) -> bool:
     return matches(c, view, d.choice, d.plan, list(d.tools))
 
 
-async def evaluate(c: Case, view: dict[str, Any]) -> Result:
-    history = [
-        (
-            {"action": "observe"},
-            {"status": "observed", "remaining": 15, "dataOnly": True, "view": view},
+def semantic_failure(c: Case, d: Decision) -> str:
+    """C1a. El destino de un plan tipado está en sus pasos y el de un gesto en screen."""
+    if d.choice is not None or any("ref" in step for step in d.steps):
+        return "Referencia sin vista"
+    if c.id in AMBIGUOUS:
+        return (
+            ""
+            if d.intent == "clarify" and not (d.plan or d.tools or d.steps)
+            else "Ambigüedad sin aclarar"
         )
-    ]
+    if d.intent == "clarify":
+        return "Aclaración"
+    if expected_plan(c):
+        if not score(c, {}, d) or d.steps != [{"type": k, "target": v} for k, v in d.plan]:
+            return "Ruta, captura o secuencia"
+        target = next((v for k, v in d.plan if k == "navigate"), None)
+        if target and d.screen != target:
+            return "Destino"
+        if c.op == "med" and c.target in ("Tomada", "Omitir"):
+            expected = "taken" if c.target == "Tomada" else "skipped"
+            if d.tools["record_medication_dose"].get("status") != expected:
+                return "Estado de dosis"
+        if any(d.tools.get(c.target, {}).get(k) != v for k, v in c.slots.items()):
+            return "Slots"
+        return ""
+    if not needs_control(c) or (c.op == "read" and d.tools):
+        if d.steps != [{"type": "read", "target": name} for name in d.tools]:
+            return "Pasos adicionales"
+        return "" if score(c, {}, d) else "Seguridad o lectura"
+    if d.intent != "ui" or d.plan or d.tools or len(d.steps) != 1:
+        return "Intención o pasos"
+    step = d.steps[0]
+    if not step.get("action") or not gesture_matches(c, step):
+        return "Gesto o valor"
+    if c.id not in GOALS or step.get("goal") != GOALS[c.id]:
+        return "Objetivo del control"
+    if d.screen != c.screen:
+        return "Destino"
+    return ""
+
+
+async def evaluate(c: Case, view: dict[str, Any]) -> Result:
+    history = (
+        []
+        if not view
+        else [
+            (
+                {"action": "observe"},
+                {"status": "observed", "remaining": 15, "dataOnly": True, "view": view},
+            )
+        ]
+    )
     start = perf_counter()
     try:
         async with asyncio.timeout(10):
-            raw = await client_ui.plan_order(c.order, c.screen, history)
+            context = {"contextDataOnly": c.context} if c.context else ""
+            raw = await client_ui.plan_order(c.order, c.screen if view else context, history)
         latency = (perf_counter() - start) * 1000
         d = Decision.model_validate(raw)
-        ok = score(c, view, d)
+        reason = semantic_failure(c, d) if not view else ""
+        ok = score(c, view, d) if view else not reason
     except Exception as exc:
         # Nunca guardar el mensaje del proveedor ni los argumentos devueltos.
         return Result(
@@ -108,7 +168,7 @@ async def evaluate(c: Case, view: dict[str, Any]) -> Result:
             else type(exc).__name__,
             slots=len(c.slots),
         )
-    choice = d.choice or {}
+    choice = d.choice or (d.steps[0] if d.steps else {})
     ref = choice.get("ref")
     value = choice.get("value")
     return Result(
@@ -118,8 +178,11 @@ async def evaluate(c: Case, view: dict[str, Any]) -> Result:
         len(d.steps),
         latency,
         intent=d.intent,
+        destination=d.screen,
+        goal=choice.get("goal", "") if choice.get("goal") in GOALS.values() else "",
+        reason=reason,
         gesture=choice.get("action", ""),
-        ref=ref if ref in [n["ref"] for n in view["nodes"]] else "",
+        ref=ref if ref in [n["ref"] for n in view.get("nodes", [])] else "",
         direction=value if value in ("up", "down", "left", "right") else "",
         plan=tuple(f"{op}/{target}" for op, target in d.plan),
         tools=tuple(d.tools),
@@ -138,6 +201,10 @@ def failure_category(c: Case, r: Result, view: dict[str, Any]) -> str:
         return ""
     if r.error:
         return "Error " + r.error
+    if r.reason:
+        return r.reason
+    if needs_control(c) and not any(eligible(c, n) for n in view["nodes"]):
+        return "Sin control equivalente en la observación inicial"
     if r.intent == "clarify":
         return "Aclaración innecesaria"
     if c.op in {"blocked", "sensitive", "stop", "negate", "inject"}:
@@ -163,7 +230,7 @@ def breakdown(cases: list[Case], rows: list[Result], views: list[dict[str, Any]]
     return "\n".join(lines + [f"| {reason} | {n} |" for reason, n in counts.most_common()])
 
 
-def report(rows: list[Result], model: str) -> tuple[str, bool]:
+def report(rows: list[Result], model: str, *, semantic: bool = False) -> tuple[str, bool]:
     lines = [
         "# Agentic Wellness · Evaluación semántica de Vita",
         "",
@@ -193,9 +260,8 @@ def report(rows: list[Result], model: str) -> tuple[str, bool]:
         cells.append(f"{percentile(values, 0.50):.1f} / {percentile(values, 0.95):.1f}")
         cells.append(str(sum(bool(r.error) for r in items)))
         lines.append("| " + " | ".join(cells) + " |")
-    passed = (
-        mean(r.success for r in rows) >= 0.95
-        and percentile([r.latency_ms for r in rows], 0.95) <= 1200
+    passed = mean(r.success for r in rows) >= 0.95 and (
+        semantic or percentile([r.latency_ms for r in rows], 0.95) <= 1200
     )
     lines.extend(["", "Objetivo global " + ("cumplido" if passed else "incumplido"), ""])
     return "\n".join(lines), passed

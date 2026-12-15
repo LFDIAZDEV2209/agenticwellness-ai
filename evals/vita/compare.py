@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -13,14 +14,14 @@ from langchain_core.outputs import LLMResult
 
 from app.llm.private_models import PrivateChatAnthropic
 from app.voice import client_ui
-from evals.vita.cases import load, snapshot
+from evals.vita.cases import MOBILE_REVISION, load, snapshot
 from evals.vita.run import breakdown, evaluate, report
 
 # USD por millón de tokens. Entrada, salida, escritura a 5 minutos y lectura.
 VARIANT = "claude-haiku-5-5:low"
 RATES = {VARIANT: (0.1, 0.5, 0.125, 0.01)}
 LIMIT = 5
-OUTPUT = 1024
+OUTPUT = 512
 
 
 class Meter(BaseCallbackHandler):
@@ -31,9 +32,18 @@ class Meter(BaseCallbackHandler):
         self.tokens = [0, 0, 0, 0]
         self.receipts = 0
         self.calls = 0
+        self.stops: Counter[str] = Counter()
 
     def on_llm_end(self, response: LLMResult, **kwargs: Any) -> None:
-        usage = response.generations[0][0].message.usage_metadata
+        message = response.generations[0][0].message
+        reason = message.response_metadata.get("stop_reason")
+        self.stops[
+            reason
+            if reason
+            in {"end_turn", "max_tokens", "stop_sequence", "tool_use", "refusal", "pause_turn"}
+            else "unknown"
+        ] += 1
+        usage = message.usage_metadata
         if not usage:
             return
         details = usage.get("input_token_details", {})
@@ -80,7 +90,8 @@ async def compare(folder: Path) -> None:
     cases = load()
     if not callable(getattr(client_ui, "plan_order", None)):
         raise RuntimeError("Falta el contrato plan_order en esta revisión")
-    views = [snapshot(c, cases) for c in cases]
+    semantic = os.getenv("VITA_PHASE", "C1a") == "C1a"
+    views = [{} if semantic else snapshot(c) for c in cases]
     folder.mkdir(exist_ok=True, parents=True)
     meters = {name: Meter(name) for name in RATES}
     results = {name: [] for name in RATES}
@@ -92,7 +103,9 @@ async def compare(folder: Path) -> None:
     def save() -> bool:
         passed = True
         lines = [
-            "# Agentic Wellness · C1",
+            "# Agentic Wellness · C1a sin vista"
+            if semantic
+            else f"# Agentic Wellness · C1 · Antares {MOBILE_REVISION}",
             f"Coste medido USD {sum(m.cost for m in meters.values()):.6f}. "
             f"Con reserva de uso pendiente USD {ceiling():.6f}.",
             "Tokens en orden de entrada sin caché, salida, escritura a 5 min y lectura.",
@@ -102,12 +115,20 @@ async def compare(folder: Path) -> None:
             if not rows:
                 passed = False
                 continue
-            text, ok = report(rows, name)
+            text, ok = report(rows, name, semantic=semantic)
             complete = len(rows) == len(cases)
-            passed = passed and ok and complete and meter.receipts == meter.calls
+            passed = (
+                passed
+                and ok
+                and complete
+                and meter.receipts == meter.calls
+                and not meter.stops["max_tokens"]
+                and not meter.stops["unknown"]
+            )
             lines.extend(
                 [
                     text,
+                    f"stop_reason {dict(meter.stops)}, cache_read_input_tokens {meter.tokens[3]}.",
                     breakdown(cases, rows, views),
                     "Completo" if complete and meter.receipts == meter.calls else "Parcial",
                     f"USD {meter.cost:.6f}, recibos {meter.receipts}/{meter.calls}, "
@@ -123,6 +144,8 @@ async def compare(folder: Path) -> None:
                 {
                     name: {
                         "tokens": m.tokens,
+                        "stop_reason": dict(m.stops),
+                        "cache_read_input_tokens": m.tokens[3],
                         "rates": m.rates,
                         "calls": m.calls,
                         "receipts": m.receipts,

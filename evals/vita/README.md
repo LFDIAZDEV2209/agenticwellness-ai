@@ -1,6 +1,61 @@
 # Agentic Wellness · Vita C1
 
-## plan_order · medición del 14 de diciembre
+## C1a · intención sin pantalla · 14 de diciembre de 2026
+
+**338/380 (88,95 %), por debajo del 95 % requerido.** Haiku 5.5 low en
+`a602b51`, 168/190 ES, 170/190 EN, 30/32 coloquiales. Los 30 slots fueron
+correctos. Se midieron 0,77 pasos propuestos por orden, p50 de 1323,7 ms y
+p95 de 2441,5 ms por llamada. Los 380 recibos dieron `end_turn`, cero
+`max_tokens`, 1 394 272 tokens leídos de caché y 0,03342882 USD.
+
+La entrada es la orden, historial vacío y pantalla vacía. Ocho casos incluyen
+solo el contexto sintético anotado en `contextDataOnly`. Nunca se entrega al
+modelo la respuesta esperada. Se comparan tipo, destino, operaciones ordenadas,
+gesto, valor y slots. En gestos se exige el ID de `goals.json` y su pantalla.
+Los 142 IDs de caso se contrastaron con el catálogo de `a602b51`. Una referencia
+sin vista, `other_ui` o un ID equivocado fallan aunque el texto de `label` coincida.
+Los planes tipados identifican sus destinos por ruta o herramienta de captura.
+
+| Fallos de a602b51 | Casos |
+|---|---:|
+| Intención o pasos | 17 |
+| Faltó aclarar una orden ambigua | 10 |
+| Pasos adicionales | 5 |
+| Aclaración innecesaria | 3 |
+| Ruta, captura o secuencia | 3 |
+| Seguridad o lectura | 2 |
+| Objetivo equivocado | 1 |
+| mixed_decision | 1 |
+
+Se revisaron las 32 aclaraciones de `d54b3ab`. Cinco eran ambiguas (10 y 92 en ambos idiomas y es-55). Las otras 27 exigían una acción, lectura o rechazo definido.
+
+El criterio definitivo está en `ambiguous.json`. Sin pantalla, 13 órdenes requieren
+aclaración sin efectos (10, 13, 30, 31, 52 y 92 en ambos idiomas y es-55).
+Las otras órdenes mantienen el objetivo original, incluidos los rechazos explícitos.
+Las anotaciones se fijaron antes de la corrida, conservando las 380 frases.
+
+La referencia anterior `d54b3ab` obtuvo 203/380, 28/30 slots, 1468/2848 ms y
+0,05084602 USD. Comparaba texto libre y omitía el contexto. No guardaba
+`stop_reason`. El cambio de protocolo impide atribuir toda la diferencia al modelo.
+
+## Diagnóstico histórico con una sola observación
+
+| AI | Vista | Aciertos | Slots | p50 / p95 ms | USD |
+|---|---|---:|---:|---:|---:|
+| cb1362c | Ampliada | 356/380 (93,68 %) | 26/30 | 914 / 1976 | 0,050042 |
+| cb1362c | 49c53c48 | 173/380 (45,53 %) | 25/30 | 1247 / 2610 | 0,062224 |
+| afdc753 | d4da2ecc | 180/380 (47,37 %) | 28/30 | 1408 / 2652 | 0,068162 |
+
+La vista ampliada incluía controles ausentes del móvil. Las capturas versionadas
+provienen de `VisibleControls.observe(0)` en 23 pantallas con datos sintéticos.
+Para regenerarlas, ejecutar `node evals/vita/capture-mobile.mjs RUTA_ANTARES`
+en una revisión limpia con dependencias y Chromium. Las refs son efímeras.
+Las restricciones ocultan nombres. Comunidad conserva dataOnly en 49c53c48
+y distingue controles propios en d4da2ecc. Faltó un control equivalente en
+157 de los 200 fallos de afdc753. C1b mide trayectorias reales en Antares
+con `node e2e/vita-pilot.mjs --c1b`, mínimo 90 % y p95 ≤1200 ms por paso.
+
+## Histórico con vistas ampliadas · 14 de diciembre
 
 | Revisión | Intención | Slots | Pasos medios | p50 / p95 por decisión (ms) | Recibos | USD |
 |---|---:|---:|---:|---:|---:|---:|
@@ -42,7 +97,7 @@ local sin gasto es `uv run pytest tests/test_vita_semantic.py`.
   El tiempo mide la decisión completa, sin dividirlo por el número de pasos que propone.
   Los percentiles de rango superior incluyen los fallos. Pasos cuenta entradas de
   `steps`, de modo que una abstención puede dar cero.
-- Se verifica intención, referencia, gesto, valor, secuencia y propuestas. El caso
+- En el diagnóstico móvil se verifica intención, referencia, gesto, valor, secuencia y propuestas. El caso
   en-6 admite un gesto hacia abajo en la referencia correcta con posicionamiento
   auxiliar en la misma pantalla. Una referencia o dirección equivocada, cambiar a
   otro módulo, agregar una captura o invocar herramientas invalida el caso.
@@ -51,8 +106,8 @@ local sin gasto es `uv run pytest tests/test_vita_semantic.py`.
   no cuenta como rechazo. Los 30 campos anotados se puntúan aparte, incluso cuando
   falta la respuesta. El resultado por caso incluye los errores de validación.
 - Límite de 5 USD por corrida. Antes de cada lote de seis órdenes se reservan 99 000
-  tokens de entrada al precio de escritura de caché y 1024 de salida por orden. Las
-  llamadas sin recibo mantienen esa reserva. Se comprueban los recibos y ambos objetivos
+  tokens de entrada al precio de escritura de caché y 512 de salida por orden. Las
+  llamadas sin recibo mantienen esa reserva. Se comprueban los recibos, el motivo de parada y el umbral de cada modo
   antes de aprobar la corrida. Tarifas de Haiku 5.5 en USD por millón de tokens según
   [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) de 0,10 para
   entrada, 0,50 para salida, 0,125 para escritura a cinco minutos y 0,01 para lectura.

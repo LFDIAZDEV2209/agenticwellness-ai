@@ -1,6 +1,17 @@
 name: Vita · C1 plan_order · Haiku 5.5 low
 on:
   workflow_dispatch:
+    inputs:
+      phase:
+        type: choice
+        description: "C1a sin vista o diagnóstico histórico con la primera observación"
+        options: [C1a, mobile]
+        default: C1a
+      mobile_revision:
+        type: choice
+        description: "Antares solo para el diagnóstico móvil"
+        options: ["d4da2ecc", "49c53c48"]
+        default: "d4da2ecc"
 
 permissions:
   contents: read
@@ -23,6 +34,8 @@ jobs:
       - run: python -m pip install -r requirements-prod.txt
       - name: Evaluar una decisión por orden (máximo 5 USD)
         env:
+          VITA_PHASE: ${{ inputs.phase }}
+          VITA_MOBILE_REVISION: ${{ inputs.mobile_revision }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: python -m evals.vita.compare
       - name: Publicar resumen de la ejecución
