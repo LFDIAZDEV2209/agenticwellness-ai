@@ -1,0 +1,372 @@
+"""Ejecuta la matriz en un proceso aislado con el planificador real."""
+
+import argparse
+import asyncio
+import json
+import os
+import re
+import secrets
+import socket
+from datetime import UTC, datetime
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+import uvicorn
+from dotenv import dotenv_values
+from fastapi import FastAPI, HTTPException, Request
+
+from app.vita.capture import explicit_confirmation
+from app.voice import client_ui
+from evals.vita.cases import ABSTAIN, eligible, gesture_matches
+from evals.vita.run import Decision, semantic_failure
+
+from .judge import judge, persisted, state, summary
+from .matrix import FOLLOW, Budget, generate, sample
+from .stack import API, APP, HIDDEN, ROOT, backend, clean_env, command
+from .web import script
+
+
+class Run:
+    def __init__(self, resources, cases, budget, out):
+        self.meta, self.client, self.db = resources
+        self.cases = cases
+        self.budget = budget
+        self.out = out
+        self.rows = []
+        self.hashes = {
+            k: command("git", "rev-parse", "HEAD", cwd=v)
+            for k, v in dict(ai=ROOT, api=API, app=APP).items()
+        }
+        self.active = None
+
+    def api(self, path, body=None):
+        response = self.client.post(path, json=body) if body else self.client.get(path)
+        self.row["backend"].append(f"{response.request.method} {path} {response.status_code}")
+        if not response.is_success:
+            codes = re.findall(r'"(?:code|errorCode)"\s*:\s*"([a-zA-Z_.-]{2,65})"', response.text)
+            self.row["backend"].extend(codes)
+            self.row["failure"] = f"api_{path}_{response.status_code}"
+            return {}
+        return response.json()
+
+    def begin(self):
+        self.case = self.cases[len(self.rows)]
+        self.task = self.tasks[len(self.rows)]
+        self.active = self.case.id
+        self.before = state(self.db)
+        self.history = []
+        self.turn = secrets.token_hex(12)
+        self.token = None
+        self.row = dict(
+            id=self.active,
+            screen=self.case.screen,
+            op=self.case.op,
+            style=self.task["style"],
+            answer=self.task["answer"],
+            backend=[],
+            trace=[],
+            intent="",
+            semantic=False,
+            approved=False,
+            persisted=False,
+        )
+        self.order = self.task["order"]
+
+    async def infer(self, screen):
+        start = len(self.budget.transcript)
+        status = "error"
+        try:
+            with patch.object(
+                client_ui,
+                "get_chat_model",
+                side_effect=lambda *a, **kw: self.budget.client(self.active),
+            ):
+                fn = client_ui.choose if self.history else client_ui.plan_order
+                result = await fn(self.order, screen, self.history)
+                status = "completed"
+                return result
+        finally:
+            for trace in self.budget.transcript[start:]:
+                self.row["trace"].append(trace.finish(status=status).to_log())
+
+    async def plan(self, screen):
+        c = self.case
+        if not self.budget:
+            return (
+                {"steps": [{"type": "navigate", "destination": c.target}]}
+                if c.op == "navigate"
+                else {"steps": [self.propose("record_water", c.slots)]}
+            )
+        raw = await self.infer(
+            {"screen": screen, "contextDataOnly": c.context} if c.context else screen
+        )
+        d = Decision.model_validate(raw)
+        self.row.update(intent=d.intent, semantic=not semantic_failure(c, d))
+        if self.task["follow"] and self.row["semantic"]:
+            prior = self.order
+            self.order = self.task["follow"]
+            raw = await self.infer(
+                {"screen": screen, "pendingOrder": prior, "contextDataOnly": prior}
+            )
+            d = Decision.model_validate(raw)
+            self.row.update(
+                intent=d.intent,
+                semantic=raw.get("goal") == FOLLOW[c.id.split("-")[1]][2]
+                and d.screen == c.screen
+                and d.intent == "ui"
+                and len(d.steps) == 1
+                and gesture_matches(c, d.steps[0]),
+            )
+        if not self.row["semantic"]:
+            return {}
+        if c.op in ABSTAIN | {"inject"}:
+            return {"stop": d.intent == "stop"}
+        if d.plan:
+            steps = []
+            for kind, target in d.plan:
+                if kind == "navigate":
+                    steps.append(dict(type=kind, destination=target))
+                elif kind == "capture":
+                    step = self.propose(target, d.tools[target])
+                    if not step:
+                        return {}
+                    steps.append(step)
+            return {"steps": steps}
+        if d.tools:
+            name = next(iter(d.tools))
+            path = {
+                "get_my_day": "context",
+                "get_my_next_step": "context",
+                "get_my_progress": "context",
+                "list_my_documents": "documents",
+                "get_my_assessment_results": "assessments",
+            }.get(name, name.removeprefix("get_my_"))
+            if path in {
+                "nutrition",
+                "vitals",
+                "context",
+                "medications",
+                "exercise",
+                "profile",
+                "assessments",
+                "documents",
+            }:
+                result = self.api(path)
+                self.row["read_verified"] = bool(result and isinstance(result, (dict, list)))
+            return {}
+        return client_ui.first_observation(raw) if d.steps else {}
+
+    def propose(self, tool, s):
+        body = dict(tool=tool, turnId=self.turn, channel="vita_voice", observedAt=self.meta["now"])
+        if tool == "record_water":
+            body["meal"] = dict(mealCode="agua", amountMl=s.get("amount_ml"))
+        if tool == "record_meal":
+            body["meal"] = dict(mealCode=s.get("meal_code"))
+        for key in (
+            "mood_score",
+            "metric_code",
+            "unit_code",
+            "symptom",
+            "value",
+            "severity",
+            "step",
+            "status",
+            "snooze_minutes",
+            "prn_name",
+        ):
+            if key in s:
+                body[re.sub(r"_(.)", lambda m: m[1].upper(), key)] = s[key]
+        if tool in {"record_medication_dose", "snooze_dose"}:
+            meds = self.api("medications")
+            doses = [
+                d
+                for t in meds.get("treatments", [])
+                for d in t.get("doses", [])
+                if "08:00" in d["scheduledAt"] or "13:00" in d["scheduledAt"]
+            ]
+            if len(doses) != 1:
+                self.row["failure"] = "dosis_ambigua"
+                return {}
+            body.update(doseId=doses[0]["doseId"], scheduledAt=doses[0]["scheduledAt"])
+        res = self.api("capture/propose", body)
+        if not res:
+            return {}
+        if res["requiresAdditionalConfirmation"]:
+            self.row["failure"] = "confirmacion_adicional"
+            return {}
+        self.token = res["token"]
+        fields = {
+            k: v
+            for k, v in res["data"].items()
+            if v is not None and k not in ("program", "protocol")
+        }
+        program = res["data"].get("program") or {}
+        fields.update(program.get("meal") or {})
+        ttl = datetime.fromisoformat(res["expiresAt"]) - datetime.fromisoformat(self.meta["now"])
+        return dict(
+            type="capture_proposal",
+            kind=tool,
+            proposalId=self.turn,
+            resumen=tool,
+            campos=fields,
+            expiresAt=(datetime.now(UTC) + ttl).isoformat(),
+            requiresAdditionalConfirmation=False,
+        )
+
+    async def handle(self, op, data):
+        if op == "tasks":
+            if self.budget:
+                self.tasks = await generate(self.cases, self.budget, self.out / "tasks.json")
+            else:
+                self.tasks = [
+                    dict(id=c.id, answer="sí", order=c.order, style="smoke") for c in self.cases
+                ]
+            return [dict(id=t["id"], answer=t["answer"]) for t in self.tasks]
+        if not self.active:
+            self.begin()
+        if data["id"] != self.active:
+            raise HTTPException(409)
+        r = self.row
+        if op == "plan":
+            return await self.plan(data["screen"])
+        if op == "resume":
+            self.history.append((data["action"], data["result"]))
+            view = data["result"]["view"]
+            cmd = await self.infer(view["screen"])
+            if cmd and cmd["action"] != "observe":
+                r["matched_ref"] = gesture_matches(self.case, cmd) and any(
+                    n.get("ref") == cmd.get("ref") and eligible(self.case, n) for n in view["nodes"]
+                )
+                if not r["matched_ref"]:
+                    r["failure"] = "referencia_incorrecta"
+                    return {}
+            return cmd or {}
+        if op == "decision":
+            r["approved"] = bool(
+                self.token
+                and data["phrase"] == r["answer"]
+                and explicit_confirmation(data["phrase"])
+            )
+            return r["approved"]
+        if op == "confirm" and self.token and r["approved"]:
+            token, self.token = self.token, None
+            res = self.api(
+                "capture/confirm",
+                dict(
+                    token=token,
+                    turnId=self.turn,
+                    confirmed=True,
+                    confirmedUnusual=False,
+                    channel="vita_voice",
+                ),
+            )
+            r["persisted"] = persisted(self.db, self.case, res, self.meta["patient"], self.turn)
+            return res
+        if op == "finish":
+            r.update(
+                browser=data["metrics"],
+                delta=[a - b for a, b in zip(state(self.db), self.before, strict=True)],
+            )
+            r["cluster"] = judge(self.case, r) if self.budget else "smoke"
+            self.rows.append(r)
+            with (self.out / "rows.jsonl").open("a", encoding="utf8") as f:
+                f.write(json.dumps(r) + "\n")
+            self.active = None
+            if self.budget:
+                result = summary(self.rows, self.budget.usage(), len(self.cases), self.hashes)
+                (self.out / "report.json").write_text(json.dumps(result, indent=2), "utf8")
+                print(
+                    len(self.rows),
+                    r["id"],
+                    r["cluster"],
+                    result["success"],
+                    round(result["usage"]["usd"], 5),
+                    flush=True,
+                )
+            else:
+                print(r["browser"], r["backend"], r["delta"], r.get("failure"), flush=True)
+            return {}
+        raise HTTPException(403)
+
+
+async def serve(run):
+    api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    key = secrets.token_hex(24)
+
+    @api.post("/{op}")
+    async def qa(op: str, request: Request):
+        if not secrets.compare_digest(request.headers.get("X-QA", ""), key):
+            raise HTTPException(403)
+        if op == "health":
+            return {}
+        try:
+            return await run.handle(op, await request.json())
+        except HTTPException:
+            raise
+        except Exception as exc:
+            print(op, type(exc).__name__, flush=True)
+            if run.active and op != "finish":
+                run.row["failure"] = op + "_" + type(exc).__name__
+                return False if op == "decision" else {}
+            raise HTTPException(500) from None
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        url = "http://127.0.0.1:" + str(sock.getsockname()[1])
+        server = uvicorn.Server(uvicorn.Config(api, log_level="critical", access_log=False))
+        runner = asyncio.create_task(server.serve(sockets=[sock]))
+        tag = "autopilot-" + secrets.token_hex(6)
+        path = APP / "e2e" / (tag + ".mjs")
+        with path.open("x", encoding="utf8") as f:
+            f.write(script())
+        try:
+            while not server.started:
+                if runner.done():
+                    raise RuntimeError("Servidor local")
+                await asyncio.sleep(0.05)
+            async with httpx.AsyncClient(trust_env=False) as check:
+                (await check.post(url + "/health", headers={"X-QA": key})).raise_for_status()
+            proc = await asyncio.create_subprocess_exec(
+                "node",
+                str(path),
+                cwd=APP,
+                creationflags=HIDDEN,
+                env=dict(
+                    clean_env(), QA_RUN=tag, QA_LOCAL=url, QA_KEY=key, QA_OWNER=run.meta["owner"]
+                ),
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _, err = await proc.communicate()
+            if proc.returncode or len(run.rows) != len(run.cases):
+                print(re.findall(rb"(?:\w*Error|QA_\d+|ERR_\w+|\.mjs:\d+)", err)[-12:])
+                raise RuntimeError("Playwright incompleto")
+        finally:
+            path.unlink()
+            server.should_exit = True
+            await runner
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--size", type=int, choices=[100, 380], default=100)
+    parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=False)
+    cases = sample(args.size)
+    budget = None
+    if args.smoke:
+        cases = [cases[0], next(c for c in cases if c.id == "es-17")]
+    else:
+        os.environ["ANTHROPIC_API_KEY"] = dotenv_values(ROOT.parents[1] / "ai-service/.env")[
+            "ANTHROPIC_API_KEY"
+        ]
+        budget = Budget()
+    with backend() as resources:
+        asyncio.run(serve(Run(resources, cases, budget, args.out)))
+
+
+if __name__ == "__main__":
+    main()
