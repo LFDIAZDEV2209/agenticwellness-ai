@@ -32,7 +32,7 @@ from app.vita.client import VitaAccessError, read_catalog
 from app.vita.locking import ThreadBusyError
 from app.vita.pilot import pilot_context, pilot_exchange, pilot_steps
 from app.vita.runtime import resolve_turn
-from app.voice import client_ui
+from app.voice import client_ui, evidence
 from app.voice.context import verify_context
 from app.voice.delivery import VoiceSentenceEmitter, voice_turn_has_results
 from app.voice.input import compose_voice_input
@@ -279,7 +279,23 @@ async def completion(
         else None
     )
 
+    async def trace(status: str, code: str | None = None) -> None:
+        if getattr(settings, "environment", "") == "test" or not getattr(
+            settings, "database_url", ""
+        ):
+            return
+        with CancelScope(shield=True):
+            await evidence.record_turn(
+                secret=settings.vita_voice_context_secret, owner=record.user_id, session=record.id,
+                ordinal=ordinal, utterance=config["configurable"]["voice_user_text"],
+                started=request_started, history=ui_history, status=status, error=code,
+                action=args.get("action") if ui_call else None,
+                events=collector.events if collector else (),
+                intent="language" if switch else None,
+            )
+
     async def record_interruption(status: str, code: str) -> None:
+        await trace(status, code)
         if collector is not None:
             with CancelScope(shield=True):
                 try:
@@ -311,6 +327,7 @@ async def completion(
     if admission.action == "control":
 
         async def switch_language():
+            outcome = "interrupted"
             response_id = admission.response_message_id
             data = {
                 "id": response_id,
@@ -334,6 +351,7 @@ async def completion(
                     yield f"data: {json.dumps(data)}\n\n"
                     data["choices"] = [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]
                     yield f"data: {json.dumps(data)}\n\n"
+                    outcome = "requested"
                     yield "data: [DONE]\n\n"
             except (VoiceContextError, ThreadBusyError) as exc:
                 if str(exc) == "voice_turn_obsolete":
@@ -342,6 +360,8 @@ async def completion(
                 else:
                     _log_failure("language", exc)
                     yield 'data: {"error":{"code":"voice_turn_interrupted"}}\n\n'
+            finally:
+                await trace(outcome, None if outcome == "requested" else "tool_interrupted")
 
         return StreamingResponse(
             switch_language(), media_type="text/event-stream", headers={"Cache-Control": "no-store"}
@@ -574,6 +594,7 @@ async def completion(
                         if rejected
                         else "completed"
                     )
+                    await trace(status, reason or ("guardrail_rejected" if rejected else None))
                     await persist_turn(
                         collector.finish(
                             status=status,
