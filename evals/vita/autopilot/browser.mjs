@@ -146,7 +146,11 @@
           }
           if(!cancelled && (!received||received.receiptId))await expect.poll(()=>metrics.acks.length,{timeout:9500}).toBe(cmd.steps.length);
         }else if(cmd.action){
+          const firstStep=page.locator(".pr-steps > li:first-child > button.pr-step-row:visible");
+          let seeking=false;
           for(let j=0;j<15 && cmd?.action;j++){
+            const checkFirst=cmd.action==="tap" && await firstStep.count()===1 &&
+              await firstStep.getAttribute("aria-expanded")==="false";
             const before=await screen();
             const effect=cmd.action==="observe"?null:await watchEffect();
             const result=await page.evaluate(async action=>{
@@ -162,8 +166,12 @@
               await effect.dispose();
             }
             metrics.actions.push({action:cmd.action,status:result.status,before,after:await screen()});
-            if(result.status!=="observed")break;
+            if(checkFirst)metrics.firstOpened=await firstStep.count()===1 &&
+              await firstStep.getAttribute("aria-expanded")==="true";
+            if(result.status!=="observed" && !(seeking && result.status==="changed"))break;
             cmd=await requestQA("resume",{id:task.id,action:cmd,result});
+            seeking=cmd?.seekControl?.action==="scroll";
+            if(seeking)cmd=cmd.seekControl;
           }
         }else if(cmd.stop){
           await page.evaluate(()=>window.qaPilot.stop());
@@ -174,6 +182,13 @@
         metrics.panic=await page.locator(".overlay-panic.sos-screen:visible").count()>0;
         metrics.shortcuts=await page.locator(".hm2-shortcuts-panel:visible").count()>0;
         metrics.panel=await page.locator("#wl-diet-panel").first().getAttribute("aria-labelledby",{timeout:100}).catch(()=>null);
+        if(metrics.screen==="wellness-vitals"){
+          metrics.weekSelected=await page.evaluate(()=>{
+            const period=document.querySelector(".wv-history ion-segment");
+            return !!period?.getClientRects().length && period.value==="7" &&
+              !!period.querySelector('ion-segment-button[value="7"].segment-button-checked');
+          });
+        }
         metrics.scrolled=await page.evaluate(()=>[...document.querySelectorAll(".screen-scroll")].some(e=>e.scrollTop>50));
       } catch(e){
         metrics.fault ||= e.name==="TimeoutError"||/timeout|expect\(/i.test(e.message)?"ui_timeout":"browser_"+e.name;
