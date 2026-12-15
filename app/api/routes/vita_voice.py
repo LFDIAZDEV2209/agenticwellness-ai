@@ -235,12 +235,13 @@ async def completion(
         raise HTTPException(status_code=503, detail="voice_turn_wait_timeout") from exc
 
     revision = None
+    reply = {}
 
     async def deliver(turn: TurnAdmission, args: dict | None = None) -> StreamingResponse:
         call = client_ui.tool_chunk(*ui_binding, len(ui_history), args) if args else None
         return await _deliver_turn(
             turn, record, payload, session, base_graph, request_started, switch, ui_history,
-            call, args.get("action") if args else None, revision,
+            call, args.get("action") if args else None, revision, reply.get("text"),
         )
 
     if not planner_screen or admission.action != "control":
@@ -250,9 +251,9 @@ async def completion(
         nonlocal revision
         try:
             screen_data = planner_screen
+            lang = conversation_language(payload.messages, record.language)
             await voice_store.check_current(admission)
             if not ui_history:
-                lang = conversation_language(payload.messages, record.language)
                 ack = "One moment. " if lang == "en" else "Un momento. "
                 logger.info(
                     "vita_ui_ack elapsed_ms=%d", (time.perf_counter() - request_started) * 1000
@@ -279,7 +280,7 @@ async def completion(
                         screen_data = {"screen": planner_screen, "contextDataOnly": prior}
             args = await client_ui.choose(
                 payload.messages[latest_user_index(payload.messages)].content,
-                screen_data, ui_history,
+                screen_data, ui_history, reply=reply, english=lang == "en",
             )
             if args:
                 await voice_store.check_current(admission)
@@ -327,6 +328,7 @@ async def _deliver_turn(
     admission: TurnAdmission, record: VitaVoiceSession, payload: CompletionRequest,
     session, base_graph, request_started: float, switch: str | None,
     ui_history: list, ui_call: dict | None, action: str | None, revision: dict | None,
+    short_reply: str | None,
 ) -> StreamingResponse:
     settings = get_settings()
     ordinal = admission.ordinal
@@ -511,7 +513,9 @@ async def _deliver_turn(
                     yield 'data: {"error":{"code":"voice_turn_interrupted"}}\n\n'
 
         return StreamingResponse(replay(), media_type="text/event-stream")
-    if ui_history:
+    if short_reply:
+        config["configurable"]["vita_ui_reply"] = short_reply
+    elif ui_history:
         config["configurable"]["vita_ui_reply"] = client_ui.status_reply(
             ui_history, request.language == "en"
         )
@@ -612,7 +616,7 @@ async def _deliver_turn(
                 if not await voice_store.finish_admission(admission, "completed"):
                     raise VoiceContextError("voice_turn_obsolete", 409)
                 completed = True
-                if pilot and not safety_reason(message):
+                if pilot and not short_reply and not safety_reason(message):
                     steps = pilot_steps(
                         state.get("messages", [])[state.get("turn_start_index", 0):],
                         _public_actions(state, request.language),

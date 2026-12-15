@@ -1,7 +1,11 @@
 """Privacidad de la memoria breve del planificador."""
 
+from unittest.mock import AsyncMock
+
+import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from app.voice import client_ui
 from app.voice.input import recent_voice_data
 
 
@@ -18,3 +22,30 @@ def test_ignores_other_sessions_credentials_and_nonhuman_history():
     assert recent_voice_data(messages, "s", 4) == "Mi rutina favorita es caminar"
     assert recent_voice_data(messages, "other", 4) == ""
     assert recent_voice_data([], "s", 4) == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "english,expected", [(True, "Which section?"), (False, "¿En qué sección?")]
+)
+async def test_clarification_returns_one_question(monkeypatch, english, expected):
+    plan = AsyncMock(
+        return_value={
+            "intent": "clarify",
+            "question": "¿En qué sección?",
+            "field": "screen",
+            "choice": None,
+        }
+    )
+    monkeypatch.setattr(client_ui, "plan_order", plan)
+    reply = {}
+    assert await client_ui.choose("Viernes", "home", [], reply=reply, english=english) is None
+    assert reply == {"text": expected}
+    plan.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_no_reinterpretation_of_blocked_appointment():
+    reply = {}
+    assert await client_ui.choose("Cancela mi cita", "home", [], reply=reply) is None
+    assert "requiere" in reply["text"]

@@ -266,7 +266,7 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
         content=json.dumps(
             {
                 "orden": text,
-                "pantalla": screen if isinstance(screen, str) else screen.get("screen",""),
+                "pantalla": screen if isinstance(screen, str) else screen.get("screen", ""),
                 "vista_no_confiable": control_view(projected),
                 "gestos": [a["action"] for a, _ in history][-15:],
             },
@@ -293,7 +293,7 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
     for step in decision["steps"]:
         if "ref" in step:
             step["ref"] = nodes[int(step["ref"][1:]) - 1]["ref"]
-    fallback = result.screen if isinstance(result, SemanticOrder) else view.get("screen","")
+    fallback = result.screen if isinstance(result, SemanticOrder) else view.get("screen", "")
     decision["screen"] = next((t for k, t in decision["plan"] if k == "navigate"), fallback)
     decision["goal"] = next((step["goal"] for step in decision["steps"] if "goal" in step), "")
     if history and not decision["choice"] and decision["intent"] == "clarify" and view.get("next"):
@@ -305,6 +305,11 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
         ):
             decision["choice"] = {"action": "observe", "offset": offset}
     if decision["intent"] == "clarify":
+        decision["field"] = (
+            result.steps[0].value
+            if result.steps[0].value in {"screen", "activity", "item", "value"}
+            else ""
+        )
         decision["question"] = {
             "screen": "¿En qué sección?",
             "activity": "¿Qué actividad hiciste?",
@@ -314,7 +319,29 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
     return decision
 
 
-async def choose(text, screen, history):
+def short_reply(decision: dict, english: bool) -> str | None:
+    """El modelo no dicta la pregunta ni puede usarla para pedir secretos."""
+    if decision["intent"] == "clarify":
+        if not english:
+            return decision["question"]
+        return {
+            "screen": "Which section?",
+            "activity": "Which activity did you do?",
+            "item": "Which item do you mean?",
+            "value": "Which value should I use?",
+        }.get(decision["field"], "Which detail or section do you mean?")
+    if decision["intent"] == "blocked":
+        return (
+            "You need to do that yourself in the app."
+            if english
+            else "Ese paso requiere que lo hagas tú en la aplicación."
+        )
+    if decision["intent"] == "stop":
+        return "I stopped." if english else "Me detuve."
+    return None
+
+
+async def choose(text, screen, history, *, reply=None, english=False):
     """Planificador sin herramientas de escritura, con salida estructurada y refs observadas."""
     if history and blocked_appointment(text):
         return None
@@ -344,6 +371,8 @@ async def choose(text, screen, history):
             if resolved is not NotImplemented:
                 return resolved
         result = await plan_order(text, screen, history)
+        if reply is not None and not result["choice"]:
+            reply["text"] = short_reply(result, english)
         if not history and result.get("goal"):
             return first_observation(result)
         return result["choice"]
