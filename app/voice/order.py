@@ -19,8 +19,8 @@ class Goal(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     op: str = Field(description="Operación solicitada.", json_schema_extra={"enum": list(OPS)})
     goal: str = Field(
-        description="Nombre breve del control en español, sin datos de personas. "
-        "Vacío en rutas, capturas y lecturas."
+        description="Identificador canónico. Vacío en rutas, capturas y lecturas.",
+        json_schema_extra={"enum": [*UI, "other_ui", ""]},
     )
     value: str = Field(description="Valor de captura o edición, dirección, opción o cadena vacía.")
 
