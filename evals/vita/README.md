@@ -1,5 +1,8 @@
 # Agentic Wellness · Vita C1
 
+[Vita Autopilot QA](autopilot/README.md) reúne el reconocimiento de audio, la
+ejecución local en Antares y el diagnóstico de fallos por tarea.
+
 ## C1a · intención sin pantalla · 14 de diciembre de 2026
 
 **338/380 (88,95 %), por debajo del 95 % requerido.** Haiku 5.5 low en

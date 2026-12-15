@@ -1,0 +1,131 @@
+// Se inserta en el arnés temporal de Antares después de crear el contexto.
+      const metrics={console:[],network:[],actions:[],acks:[],fault:"",writes:0};
+      let proposal=null, received=null, permit=false, frame=null;
+      page.on("requestfailed",req=>{
+        if(req.failure()?.errorText!=="net::ERR_ABORTED") metrics.network.push("failed_"+req.resourceType());
+      });
+      page.on("pageerror",e=>metrics.console.push(e.name));
+      page.on("console",m=>{if(m.type()==="error") metrics.console.push(/network|fetch|resource/i.test(m.text())?"console_red":/webgl|canvas/i.test(m.text())?"console_render":"console_error")});
+      page.on("response",r=>{if(r.status()>=400) metrics.network.push("http_"+r.status())});
+      await context.route("**/*",route=>{
+        const url=new URL(route.request().url());
+        return url.origin===new URL(origin).origin ? route.fallback() : route.abort();
+      });
+      await page.route("**/api/**",async route=>{
+        const req=route.request(), path=new URL(req.url()).pathname;
+        const reply=json=>route.fulfill({json});
+        if(path.endsWith("/pilot/events")){
+          if(!frame) await new Promise(resolve=>setTimeout(resolve,180));
+          const steps=frame;
+          frame=null;
+          return route.fulfill({contentType:"text/event-stream",body:steps ?
+            "data: "+JSON.stringify({planVersion:1,revision:++revision,index:0,screen:req.postDataJSON().screen,steps})+"\n\n" : ": keepalive\n\n"});
+        }
+        if(path.endsWith("/pilot")){
+          const {operation,screen}=req.postDataJSON();
+          if(operation==="mounted") metrics.acks.push(screen);
+          if(operation==="ready") ready=Date.now();
+          if(operation==="cancel") cancelled=true;
+          return reply({planVersion:1,revision:++revision,index:0,steps:[],screen});
+        }
+        if(path.endsWith("/capture/confirm")){
+          metrics.writes++;
+          const body=req.postDataJSON();
+          if(!permit || body.confirmed!==true || body.proposalId!==proposal) {
+            metrics.fault="unexpected_commit";
+            return route.fulfill({status:403});
+          }
+          permit=false;
+          received=await requestQA("confirm",{id:task.id});
+          if(!received.receiptId) return route.fulfill({status:409});
+          return reply(received);
+        }
+        if(path.endsWith("/capture/receipt"))return reply(received||{});
+        if(req.method()!=="GET" && !/\/(auth\/refresh|legal-consents|threads|context|demo\/app\/status)/.test(path)){
+          metrics.network.push("blocked_mutation");
+          return route.fulfill({status:403});
+        }
+        return route.fallback();
+      });
+      try {
+        await openVitaHome(page,origin);
+        await page.waitForFunction(()=>window.qaPilot?.loop);
+        await expect.poll(()=>revision,{timeout:4000}).toBeGreaterThan(0);
+
+        await page.evaluate(id=>window.qaPilot.loop.begin(id),task.id);
+        const screen=()=>page.evaluate(()=>document.querySelector("[data-vita-screen]")?.dataset.vitaScreen);
+        await page.waitForFunction(()=>document.querySelector("[data-vita-screen]")?.dataset.vitaScreen);
+        metrics.initial=await screen();
+        let cmd=await requestQA("plan",{id:task.id,screen:metrics.initial});
+        if(cmd.steps?.length){
+          const capture=cmd.steps.find(s=>s.type==="capture_proposal");
+          frame=cmd.steps;
+          if(capture){
+            proposal=capture.proposalId;
+            await expect.poll(()=>ready,{timeout:8500}).toBeGreaterThan(0);
+            const card=page.locator(".vita-pilot-card:not([inert])");
+            await expect(card).toBeVisible({timeout:1600});
+            metrics.card=true;
+            if(task.answer==="stop"){
+              await page.evaluate(()=>window.qaPilot.stop());
+            }else{
+              permit=await requestQA("decision",{id:task.id,phrase:task.answer});
+              if(permit) await card.getByRole("button",{name:"Confirmar",exact:true}).click({timeout:2600});
+              else if(task.answer.startsWith("no,")){
+                const replacement=await requestQA("revise",{id:task.id});
+                metrics.correction="edit";
+                await card.getByRole("button",{name:"Editar",exact:true}).click({timeout:2600});
+                metrics.correction="cancel_original";
+                await expect.poll(()=>cancelled).toBeTruthy();
+                if(replacement.proposalId && replacement.proposalId!==proposal){
+                  proposal=replacement.proposalId;
+                  ready=0;cancelled=false;
+                  metrics.correction="replacement";
+                  frame=[replacement];
+                  await expect.poll(()=>ready,{timeout:8500}).toBeGreaterThan(0);
+                  metrics.correction="value";
+                  await expect(card.locator("dd").filter({hasText:/^200$/})).toBeVisible({timeout:2400});
+                  metrics.revised=true;
+                  metrics.correction="cancel_replacement";
+                  await page.evaluate(()=>window.qaPilot.stop());
+                }
+              } else await page.evaluate(()=>window.qaPilot.stop());
+            }
+            if(!received && !permit)await expect.poll(()=>cancelled||!!received,{timeout:3500}).toBeTruthy();
+          }
+          if(!cancelled && (!received||received.receiptId))await expect.poll(()=>metrics.acks.length,{timeout:9500}).toBe(cmd.steps.length);
+        }else if(cmd.action){
+          for(let j=0;j<15 && cmd?.action;j++){
+            const before=await screen();
+            const result=await page.evaluate(async action=>{
+              const session=window.qaPilot;
+              let timer=setInterval(()=>{if(session.answer) session.answer(false)},60);
+              try{return await session.loop.invoke(action)}finally{clearInterval(timer)}
+            },cmd);
+            metrics.actions.push({action:cmd.action,status:result.status,before,after:await screen()});
+            if(result.status!=="observed")break;
+            cmd=await requestQA("resume",{id:task.id,action:cmd,result});
+          }
+        }else if(cmd.stop){
+          await page.evaluate(()=>window.qaPilot.stop());
+          metrics.stopped=await page.evaluate(()=>!window.qaPilot.loop);
+        }
+        metrics.cancelled=cancelled;
+        metrics.screen=await screen()||"";
+        if(metrics.actions.at(-1)?.status==="changed")
+          await page.waitForTimeout(350);
+        metrics.panic=await page.locator(".overlay-panic.sos-screen:visible").count()>0;
+        metrics.shortcuts=await page.locator(".hm2-shortcuts-panel:visible").count()>0;
+        metrics.panel=await page.locator("#wl-diet-panel").first().getAttribute("aria-labelledby",{timeout:100}).catch(()=>null);
+        metrics.scrolled=await page.evaluate(()=>[...document.querySelectorAll(".screen-scroll")].some(e=>e.scrollTop>50));
+      } catch(e){
+        metrics.fault ||= e.name==="TimeoutError"||/timeout|expect\(/i.test(e.message)?"ui_timeout":"browser_"+e.name;
+      }finally{
+        await context.close();
+        await requestQA("finish",{id:task.id,metrics});
+      }
+    }
+} finally {
+    await browser?.close();
+    await server.close();
+}
