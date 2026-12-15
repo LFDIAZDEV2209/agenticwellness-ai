@@ -1,5 +1,6 @@
 """Plan del modelo sin identidad, tokens ni valores para guardar en sus argumentos."""
 
+import asyncio
 import json
 import logging
 import re
@@ -149,6 +150,10 @@ def voice_steps(
     )
 
 
+# La app detecta la sesión perdida al reconectar (1 s) y abre otra en una ida y vuelta.
+REOPEN_WAIT = 1.2
+
+
 async def pilot_exchange(
     operation: str, user_id: str, body: dict[str, Any]
 ) -> dict[str, Any] | None:
@@ -158,13 +163,28 @@ async def pilot_exchange(
     except (TimeoutError, httpx.HTTPError, ValueError, VitaAccessError):
         logger.warning("vita_pilot_transport_unavailable")
         return None
+    if operation == "context" and status == 409 and isinstance(value, dict):
+        return {"lost": value.get("detail") == "VITA_PILOT_SESSION_LOST"}
     if status != 200 or not isinstance(value, dict):
         return None
     return value
 
 
-async def pilot_context(user_id: str, session: str) -> dict[str, Any] | None:
+async def pilot_context(
+    user_id: str, session: str, reopening: bool = False
+) -> dict[str, Any] | None:
+    """Pantalla y revisión vigentes.
+
+    Con `reopening`, una sesión perdida se vuelve a leer una sola vez: la app la abre sola y la
+    orden en curso continúa sin repetirla.
+    """
     context = await pilot_exchange("context", user_id, {"sessionId": session})
+    if context and context.get("lost") is True:
+        if reopening:
+            await asyncio.sleep(REOPEN_WAIT)
+            context = await pilot_exchange("context", user_id, {"sessionId": session})
+        recovered = bool(context and context.get("lost") is None)
+        logger.warning("vita_pilot_session_lost retried=%s recovered=%s", reopening, recovered)
     if (
         context
         and context.get("planVersion") == 1

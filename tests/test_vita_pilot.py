@@ -115,3 +115,34 @@ async def test_context_is_minimal(monkeypatch):
 
     monkeypatch.setattr(pilot, "_post", post)
     assert await pilot.pilot_context("owner", "s") == {"screen": "home", "revision": 3}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "replies,reopening,calls,found",
+    [
+        (["lost", "open"], True, 2, True),
+        (["lost", "lost", "open"], True, 2, False),  # Una sola repetición.
+        (["lost", "open"], False, 1, False),
+        (["conflict", "open"], True, 1, False),
+        (["missing", "open"], True, 1, False),
+    ],
+)
+async def test_lost_session_is_read_again_only_once(monkeypatch, replies, reopening, calls, found):
+    bodies = {
+        "lost": (409, {"status": 409, "detail": "VITA_PILOT_SESSION_LOST"}),
+        "conflict": (409, {"status": 409, "detail": "VITA_PILOT_STALE"}),
+        "missing": (204, None),
+        "open": (200, {"screen": "home", "revision": 1, "planVersion": 1}),
+    }
+    seen = []
+
+    async def post(path, user_id, body, timeout):
+        seen.append((path, user_id, body))
+        return bodies[replies[len(seen) - 1]]
+
+    monkeypatch.setattr(pilot, "_post", post)
+    monkeypatch.setattr(pilot, "REOPEN_WAIT", 0)
+    context = await pilot.pilot_context("owner", "s", reopening)
+    assert context == ({"screen": "home", "revision": 1} if found else None)
+    assert seen == [("pilot/context", "owner", {"sessionId": "s"})] * calls

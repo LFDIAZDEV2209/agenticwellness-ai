@@ -300,7 +300,7 @@ async def completion(
                     conversation_language(payload.messages, record.language),
                 )
         if eligible and not switch and (ui_return or payload.messages[-1].role == "user"):
-            screen = await pilot_context(record.user_id, record.id)
+            screen = await pilot_context(record.user_id, record.id, True)
             if screen and not screen.get("ready") and len(ui_history) <= client_ui.MAX_STEPS:
                 planner_screen = screen["screen"]
         binding = VoiceBinding(record.id, record.user_id, record.thread_id, record.conversation_id)
