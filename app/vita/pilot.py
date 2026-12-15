@@ -20,8 +20,9 @@ TARGETS = _CONTRACT["catalog"]
 
 class PilotStep(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    type: str = Field(json_schema_extra={"enum": list(TARGETS)})
+    type: str = Field(description="Operación.", json_schema_extra={"enum": list(TARGETS)})
     target: str = Field(
+        description="Destino para navigate, herramienta para capture o control UI de la operación.",
         json_schema_extra={"enum": sorted({t for values in TARGETS.values() for t in values})}
     )
 
@@ -34,7 +35,10 @@ class PilotStep(BaseModel):
 
 class PilotPlan(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    steps: list[PilotStep] = Field(min_length=1, max_length=_CONTRACT["maxSteps"])
+    steps: list[PilotStep] = Field(
+        description="Pasos en orden, propuestas distintas antes de navegar, sin confirmar.",
+        min_length=1, max_length=_CONTRACT["maxSteps"]
+    )
 
     @model_validator(mode="after")
     def individual(self) -> "PilotPlan":
