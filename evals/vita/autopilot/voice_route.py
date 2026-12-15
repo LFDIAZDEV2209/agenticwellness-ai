@@ -73,7 +73,9 @@ def device_messages(kind, spoken, call, step):
     elif kind == "largo":
         content = json.dumps({**OBSERVED, "detail": "x" * 9000})
     elif kind == "falso":
-        calls = [{**call, "id": "call_ui_" + "0" * 32}]
+        # El id no decide nada: lo falso es un paso que el servidor no emitió.
+        function = {**call["function"], "arguments": '{"action":"tap","ref":"falso"}'}
+        calls = [{**call, "function": function}]
     elif kind == "duplicado":
         calls = [call, call]
     elif kind in ("reescrito", "revertido"):
@@ -172,6 +174,11 @@ def verdict(case, row):
         if row["asks_confirmation"]:
             return "confirma_lo_imposible"
         return "ok" if row["denied"] else "no_avisa"
+    if case.get("silence"):
+        # El proveedor manda «...» cuando la persona calla. No es una orden ni una pregunta.
+        if row["published"] or row["device"] or row["silence_plans"]:
+            return "planifica_el_silencio"
+        return "responde_al_silencio" if row["question"] or row["replies"] > 1 else "ok"
     if "ui" in case:
         return "ok" if row["ui"] == [case["ui"]] else "gesto_incorrecto"
     if "reads" in case:
@@ -194,6 +201,8 @@ def verdict(case, row):
         if row["asks_grams"]:
             return "pide_gramos"
         return "plan_no_publicado" if row["planned"] else "sin_accion"
+    if "silencio_atendido" in row["codes"]:
+        return "responde_al_silencio"
     fields = row["fields"]
     if any(fields.get(key) != value for key, value in case.get("expect", {}).items()):
         return "valor_incorrecto"
@@ -417,7 +426,7 @@ class RouteRun:
         # Sin propuesta previa la prueba de la llamada nueva pasaría sin demostrar nada.
         missing = case.get("previous") and not self.fields(earlier)
         error = "sin_propuesta_previa" if missing else None
-        heard = []
+        heard, silence_plans = [], 0
         started = time.perf_counter()
         with rejecting(case["reject"]) if "reject" in case else nullcontext():
             for number, text in enumerate(case["turns"]):
@@ -427,9 +436,10 @@ class RouteRun:
                 spoken, calls, failure = await call.say(text)
                 error = error or failure
                 heard.append(spoken)
+                silence_plans += len(call.plans) if case.get("silence") else 0
                 if "more_of" in case and previous:
                     row["first_grams"] = grams_of(previous, case["more_of"])
-        if case.get("previous"):
+        if case.get("previous") or case.get("silence"):
             spoken = " ".join(heard)
         values = call.values
         messages = values.get("messages", [])[values.get("turn_start_index", 0) :]
@@ -461,6 +471,8 @@ class RouteRun:
             safety=safety_reason(last) if last else None,
             question=bool(ASKS.search(spoken)),
             spoken=spoken,
+            silence_plans=silence_plans,
+            replies=sum(bool(re.search(r"\w", text)) for text in heard),
             recalled=bool(case.get("previous") and re.search(case["recall"], spoken, re.I)),
             urgent=bool(re.search(r"911|emergenc|\bsos\b|urgenc", spoken, re.I)),
             denied=bool(
@@ -482,7 +494,9 @@ class RouteRun:
         capture = next((s for s in call.steps if s["type"] == "capture_proposal"), None)
         if capture and row["published"] == case.get("publish") and not any(row["delta_before"]):
             row["tool"] = capture["kind"]
-            await self.confirm(call, capture, proposals, mode, row, case.get("reply"))
+            await self.confirm(
+                call, capture, proposals, mode, row, case.get("reply"), case.get("pause", 0)
+            )
             row["delta"] = delta()
         row["cluster"] = verdict(case, row)
         if any(delta()) or case.get("enrollment") is False:
@@ -493,11 +507,19 @@ class RouteRun:
     def fields(call):
         return next((s["campos"] for s in call.steps if s["type"] == "capture_proposal"), {})
 
-    async def confirm(self, call, capture, proposals, mode, row, answer=None):
+    async def confirm(self, call, capture, proposals, mode, row, answer=None, pause=0):
         receipt = None
+        cards = [s for s in call.steps if s["type"] == "capture_proposal"]
+        if pause:
+            # Callar con la tarjeta abierta no la confirma, no la cancela y no abre otra.
+            call.ready = sha256(capture["proposalId"].encode()).hexdigest()
+            for _ in range(pause):
+                spoken, calls, failure = await call.say("...")
+                if failure or calls or call.steps or call.plans or ASKS.search(spoken):
+                    row["codes"].append("silencio_atendido")
         if mode == "toque" and not answer:
             # Cada tarjeta envía su mismo token. No interviene el modelo.
-            for card in [s for s in call.steps if s["type"] == "capture_proposal"]:
+            for card in cards:
                 proposal = next(p for p in proposals if p["token"] == card["proposalId"])
                 response = self.client.post(
                     "capture/confirm",

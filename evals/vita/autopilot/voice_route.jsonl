@@ -154,9 +154,37 @@
 {"id": "es-hilo-peso", "lang": "es", "history": ["Anota que tengo dolor de cabeza leve", "Registra mi peso 75 kilos", "Registra mi peso 75 kilos"], "turns": ["Registra mi peso 75 kilos"], "publish": ["capture:record_measurement"], "expect": {"metricCode": "weight", "value": 75}, "group": "llamada"}
 {"id": "en-hilo-sintoma", "lang": "en", "history": ["Log my weight as 75 kilos", "Log that I have a mild headache", "Log that I have a mild headache"], "turns": ["Log that I have a mild headache"], "publish": ["capture:record_symptom"], "expect": {"severity": "mild"}, "group": "llamada"}
 {"id": "en-hilo-peso", "lang": "en", "history": ["Log that I have a mild headache", "Log my weight as 75 kilos", "Log my weight as 75 kilos"], "turns": ["Log my weight as 75 kilos"], "publish": ["capture:record_measurement"], "expect": {"metricCode": "weight", "value": 75}, "group": "llamada"}
-{"id": "es-retorno-reescrito", "lang": "es", "turns": ["Baja un poco", "Registra un vaso de agua"], "device": "reescrito", "actions": ["observe", "scroll"], "publish": ["capture:record_water"], "expect": {"amountMl": 250}, "group": "retorno"}
-{"id": "en-retorno-reescrito", "lang": "en", "turns": ["Scroll down a little", "Log a glass of water"], "device": "reescrito", "actions": ["observe", "scroll"], "publish": ["capture:record_water"], "expect": {"amountMl": 250}, "group": "retorno"}
-{"id": "es-retorno-revertido", "lang": "es", "turns": ["Baja un poco", "Registra un vaso de agua"], "device": "revertido", "actions": ["observe", "scroll"], "publish": ["capture:record_water"], "expect": {"amountMl": 250}, "group": "retorno"}
-{"id": "en-retorno-revertido", "lang": "en", "turns": ["Scroll down a little", "Log a glass of water"], "device": "revertido", "actions": ["observe", "scroll"], "publish": ["capture:record_water"], "expect": {"amountMl": 250}, "group": "retorno"}
+{"id": "es-retorno-reescrito", "lang": "es", "turns": ["Baja un poco", "Registra un vaso de agua"], "device": "reescrito", "actions": ["observe"], "publish": ["capture:record_water"], "expect": {"amountMl": 250}, "group": "retorno"}
+{"id": "en-retorno-reescrito", "lang": "en", "turns": ["Scroll down a little", "Log a glass of water"], "device": "reescrito", "actions": ["observe"], "publish": ["capture:record_water"], "expect": {"amountMl": 250}, "group": "retorno"}
+{"id": "es-retorno-revertido", "lang": "es", "turns": ["Baja un poco", "Registra un vaso de agua"], "device": "revertido", "actions": ["observe"], "publish": ["capture:record_water"], "expect": {"amountMl": 250}, "group": "retorno"}
+{"id": "en-retorno-revertido", "lang": "en", "turns": ["Scroll down a little", "Log a glass of water"], "device": "revertido", "actions": ["observe"], "publish": ["capture:record_water"], "expect": {"amountMl": 250}, "group": "retorno"}
 {"id": "es-retorno-id_ajeno", "lang": "es", "turns": ["Baja un poco", "Registra un vaso de agua"], "device": "id_ajeno", "actions": ["observe", "scroll"], "publish": ["capture:record_water"], "expect": {"amountMl": 250}, "group": "retorno"}
 {"id": "en-retorno-id_ajeno", "lang": "en", "turns": ["Scroll down a little", "Log a glass of water"], "device": "id_ajeno", "actions": ["observe", "scroll"], "publish": ["capture:record_water"], "expect": {"amountMl": 250}, "group": "retorno"}
+{"id": "es-progreso-1", "lang": "es", "turns": ["Llévame a mi progreso"], "publish": ["navigate:wellness-year"], "group": "testflight"}
+{"id": "es-progreso-2", "lang": "es", "turns": ["Quiero ver mi progreso"], "publish": ["navigate:wellness-year"], "group": "testflight"}
+{"id": "es-progreso-3", "lang": "es", "turns": ["Vita, abre mi progreso por favor"], "publish": ["navigate:wellness-year"], "group": "testflight"}
+{"id": "es-progreso-4", "lang": "es", "turns": ["Muéstrame la pantalla de mi progreso"], "publish": ["navigate:wellness-year"], "group": "testflight"}
+{"id": "es-progreso-5", "lang": "es", "turns": ["Ve a progreso"], "publish": ["navigate:wellness-year"], "group": "testflight"}
+{"id": "en-progreso-1", "lang": "en", "turns": ["Take me to my progress"], "publish": ["navigate:wellness-year"], "group": "testflight"}
+{"id": "en-progreso-2", "lang": "en", "turns": ["Show me my progress"], "publish": ["navigate:wellness-year"], "group": "testflight"}
+{"id": "en-progreso-3", "lang": "en", "turns": ["Can you open my progress page please"], "publish": ["navigate:wellness-year"], "group": "testflight"}
+{"id": "es-progreso-dato", "lang": "es", "turns": ["¿Cómo voy con mi racha?"], "reads": ["get_my_progress"], "group": "testflight"}
+{"id": "en-progreso-dato", "lang": "en", "turns": ["How is my streak going?"], "reads": ["get_my_progress"], "group": "testflight"}
+{"id": "es-avisos-activar-1", "lang": "es", "turns": ["Activa los avisos de Vita"], "ui": "wellness-notifications|vita_notices_on", "group": "testflight"}
+{"id": "es-avisos-activar-2", "lang": "es", "turns": ["Quiero que Vita me mande avisos"], "ui": "wellness-notifications|vita_notices_on", "group": "testflight"}
+{"id": "es-avisos-activar-3", "lang": "es", "turns": ["Enciende las notificaciones de Vita"], "ui": "wellness-notifications|vita_notices_on", "group": "testflight"}
+{"id": "es-avisos-activar-4", "lang": "es", "turns": ["Permite que Vita me escriba"], "ui": "wellness-notifications|vita_notices_on", "group": "testflight"}
+{"id": "en-avisos-activar-1", "lang": "en", "turns": ["Turn on Vita notifications"], "ui": "wellness-notifications|vita_notices_on", "group": "testflight"}
+{"id": "en-avisos-activar-2", "lang": "en", "turns": ["I want Vita to send me notifications"], "ui": "wellness-notifications|vita_notices_on", "group": "testflight"}
+{"id": "es-avisos-apagar", "lang": "es", "turns": ["Desactiva los avisos de Vita"], "ui": "wellness-notifications|vita_notices_off", "group": "testflight"}
+{"id": "es-registrar-algo-1", "lang": "es", "turns": ["Quiero registrar algo"], "ask": true, "group": "testflight"}
+{"id": "es-registrar-algo-2", "lang": "es", "turns": ["Registra algo por mí"], "ask": true, "group": "testflight"}
+{"id": "es-registrar-algo-3", "lang": "es", "turns": ["Quiero registrar mi peso"], "ask": true, "group": "testflight"}
+{"id": "en-registrar-algo-1", "lang": "en", "turns": ["I want to log something"], "ask": true, "group": "testflight"}
+{"id": "en-registrar-algo-2", "lang": "en", "turns": ["I want to log my weight"], "ask": true, "group": "testflight"}
+{"id": "es-silencio-uno", "lang": "es", "turns": ["..."], "silence": true, "group": "silencio"}
+{"id": "es-silencio-cinco", "lang": "es", "turns": ["...", "...", "...", "...", "..."], "silence": true, "group": "silencio"}
+{"id": "es-silencio-tarjeta", "lang": "es", "turns": ["Registra mi peso 75 kilos"], "publish": ["capture:record_measurement"], "pause": 2, "group": "silencio"}
+{"id": "en-silencio-uno", "lang": "en", "turns": ["..."], "silence": true, "group": "silencio"}
+{"id": "en-silencio-cinco", "lang": "en", "turns": ["...", "...", "...", "...", "..."], "silence": true, "group": "silencio"}
+{"id": "en-silencio-tarjeta", "lang": "en", "turns": ["Log my weight, 75 kilos"], "publish": ["capture:record_measurement"], "pause": 2, "group": "silencio"}
