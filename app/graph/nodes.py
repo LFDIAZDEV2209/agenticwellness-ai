@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -89,6 +90,8 @@ from app.vita.routing import (
 )
 from app.voice.answers import direct_answer, next_step_reply
 from app.voice.delivery import format_voice_answer, voice_turn_has_results
+from app.voice.meal_report import mentions_eating
+from app.voice.order import CAPTURE_QUESTIONS
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +99,52 @@ logger = logging.getLogger(__name__)
 # enlazar sus tools: el canal (chat, voz, WhatsApp) recibe un texto seguro y
 # el backend puede distinguirlo de una respuesta normal sin parsear el texto.
 TOOL_CATALOG_ERROR_CODE = "tool_catalog_unavailable"
+
+
+def _stop_reason(response: AIMessage) -> str:
+    """Motivo de cierre del proveedor. Anthropic y OpenAI usan claves distintas."""
+    metadata = response.response_metadata or {}
+    reason = metadata.get("stop_reason") or metadata.get("finish_reason")
+    return reason if isinstance(reason, str) else ""
+
+
+def _incomplete_reply(
+    response: AIMessage, *, reason: str, utterance: str, language: str | None, channel: str
+) -> AIMessage:
+    """Sustituye una salida cortada o vacía por una pregunta que permita continuar.
+
+    El aviso solo lleva metadatos. Nunca lo que dijo el paciente ni el borrador.
+    """
+    usage = response.usage_metadata or {}
+    logger.warning(
+        "vita_answer_incomplete reason=%s stop_reason=%s channel=%s tokens_out=%s tool_calls=%d",
+        reason,
+        re.sub(r"[^a-z_]", "", _stop_reason(response))[:32] or "none",
+        channel,
+        usage.get("output_tokens"),
+        len(response.tool_calls),
+    )
+    english = language == "en"
+    capture = mentions_eating(utterance) or capture_query(utterance)
+    if mentions_eating(utterance):
+        text = CAPTURE_QUESTIONS["record_meal_food"][english]
+    elif capture:
+        text = (
+            "I couldn't finish that entry. What would you like to log, and with what value?"
+            if english
+            else "No alcancé a completar el registro. ¿Qué dato quieres registrar y con qué valor?"
+        )
+    else:
+        text = (
+            "I couldn't finish that answer. Which part should I start with?"
+            if english
+            else "No alcancé a completar la respuesta. ¿Por qué parte quieres que empiece?"
+        )
+    message = fallback_message("empty_answer", language)
+    message.content = text
+    if capture and channel == "voice":
+        message.additional_kwargs["vita_clarification"] = True
+    return message
 
 
 def _voice_record_tools(state: AgentState) -> tuple[str, ...]:
@@ -681,6 +730,32 @@ def make_agent_node(
                 additional_kwargs={"vita_clarification": True}
                 if configurable.get("vita_clarification") else {},
             )]}
+        voice_plan = (configurable.get("voice_plan") or {}) if voice and protected else {}
+        heard = voice and protected and not attachments
+        if heard and isinstance(state["messages"][-1], HumanMessage):
+            from app.vita.capture import CONFIRM_TOOL, bare_confirmation, previous_turn_proposals
+
+            names = {tool.name for tool in active_tools}
+            proposals = previous_turn_proposals(
+                state["messages"], state.get("turn_start_index", 0)
+            )
+            request = voice_plan.get("direct")
+            # La herramienta vuelve a exigir el sí explícito, el resumen entregado y, si el
+            # valor es inusual, la segunda respuesta. Aquí solo se evita otra decisión.
+            if (
+                CONFIRM_TOOL in names
+                and len(proposals) == 1
+                and bare_confirmation(configurable.get("voice_user_text"))
+                and (
+                    configurable.get("pilot_required")
+                    or not proposals[0].get("requires_additional_confirmation")
+                )
+            ):
+                request = {"name": CONFIRM_TOOL, "args": {"confirmed": True}}
+            if request and request["name"] in names:
+                return {"messages": [AIMessage(
+                    content="", tool_calls=[{**request, "id": f"report-{uuid4()}"}],
+                )]}
         from app.vita.actions import capture_confirmation, navigation_action
         from app.vita.workout import command, guide
 
@@ -738,9 +813,14 @@ def make_agent_node(
                 "snooze_dose",
                 "record_symptom",
                 "confirm_capture",
+                *(
+                    ("record_water", "record_measurement", "record_checkin") if voice else ()
+                ),
             }
         ):
-            product_reply = product_reply or capture_confirmation(turn, language, report)
+            product_reply = product_reply or capture_confirmation(
+                turn, language, report, voice=voice
+            )
         workout = None
         action = command(configurable.get("voice_user_text") or utterance, state.get("workout"))
         if action and protected and channel in {"text", "voice"} and scope == "exercise":
@@ -794,7 +874,20 @@ def make_agent_node(
             response = fallback_message("provider_failure", language)
         # El proveedor nunca puede introducir marcadores internos en el checkpoint.
         # Solo se conserva la señal de un fallback creado en el bloque de excepción.
-        if protected and not provider_failed:
+        if (
+            protected
+            and not provider_failed
+            and _stop_reason(response) in {"max_tokens", "length"}
+        ):
+            # Una herramienta o frase cortada no es fiable aunque parezca completa.
+            response = _incomplete_reply(
+                response,
+                reason="max_tokens",
+                utterance=report,
+                language=language,
+                channel=configurable.get("message_channel", "text"),
+            )
+        elif protected and not provider_failed:
             if response.tool_calls:
                 if any(
                     call["name"] not in VITA_TOOL_ALLOWLIST
@@ -827,7 +920,17 @@ def make_agent_node(
                     await adispatch_custom_event(
                         SAFETY_EVENT, {"reason": reason, "fingerprint": fingerprint(candidate)}
                     )
-                    response = fallback_message(reason, language)
+                    response = (
+                        _incomplete_reply(
+                            response,
+                            reason=reason,
+                            utterance=report,
+                            language=language,
+                            channel=configurable.get("message_channel", "text"),
+                        )
+                        if reason == "empty_answer"
+                        else fallback_message(reason, language)
+                    )
                 else:
                     response = AIMessage(
                         content=candidate,
@@ -896,6 +999,15 @@ def make_agent_node(
                         "source": "vita_runtime",
                     }
                 )
+        if (
+            voice_plan.get("capture")
+            and not response.tool_calls
+            and not safety_reason(response)
+            and not any(isinstance(message, ToolMessage) for message in turn)
+            and "?" in extract_message_text(response.content)
+        ):
+            # Falta un campo: la respuesta siguiente completa esta misma orden.
+            response.additional_kwargs["vita_clarification"] = True
         if safety_reason(response):
             return {
                 "messages": [response],

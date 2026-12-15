@@ -123,7 +123,30 @@ async def resolve_turn(
     snapshot = await base_graph.aget_state(config)
     previous_state = (snapshot.values or {}) if snapshot else {}
     previous = previous_state.get("agent")
-    service = service_query(text)
+    if channel == "voice" and configurable.get("vita_ui_reply"):
+        # La respuesta ya está decidida. Ni clasificador, ni lecturas, ni RAG.
+        agent = next((item for item in catalog if item.id == previous), None)
+        settings = get_settings()
+        return ResolvedTurn(
+            LockedGraph(
+                build_graph(
+                    model=get_chat_model(model=settings.vita_voice_model, temperature=None),
+                    checkpointer=base_graph.checkpointer,
+                    tools=[],
+                    prepare_tools=[],
+                ),
+                "voice_order",
+            ),
+            agent.id if agent else "base",
+            agent.version_id if agent else None,
+            None,
+            None,
+            settings.recursion_limit,
+            "voice_order",
+        )
+    # Ruta o registro que el planificador ya validó: nunca es una consulta documental.
+    ordered = channel == "voice" and bool(configurable.get("voice_plan"))
+    service = not ordered and service_query(text)
     scope = capability_scope(text)
     documentation = documentation_query(text)
     private_query = patient_document_query(text)
@@ -139,7 +162,8 @@ async def resolve_turn(
     allow_capture = get_settings().vita_capture_enabled and configurable.get("user_id") == user_id
     report = configurable.get("voice_capture_order") or configurable.get("voice_user_text") or text
     capture = allow_capture and (
-        capture_query(report)
+        configurable.get("voice_capture") is True
+        or capture_query(report)
         or has_pending_proposals(previous_state)
         or bool(headache_followup(previous_state.get("messages", []), report))
     )
@@ -168,6 +192,8 @@ async def resolve_turn(
             and not documentation
             and bool(VITA_RECORD_TOOL_NAMES.intersection(previous_state.get("tools_used", ())))
         )
+    if ordered:
+        patient_retrieval, record_query, record_topic = False, True, None
     plan_record = capture or (not service and not patient_retrieval and record_query)
     voice_record_read = channel == "voice" and plan_record
     if plan_record or patient_retrieval:
@@ -177,6 +203,7 @@ async def resolve_turn(
     guided = channel in {"text", "voice"} and command(
         configurable.get("voice_user_text") or text, previous_state.get("workout")
     )
+    guided = guided and not ordered
     if guided and not capture:
         scope = "exercise"
         record_topic = None
@@ -237,7 +264,11 @@ async def resolve_turn(
         [TOOLS_BY_NAME[f"get_my_{scope}"]]
         if scope
         else [
-            *legacy_tools(),
+            *(
+                tool
+                for tool in legacy_tools()
+                if not (ordered and tool.name == "retrieve_knowledge")
+            ),
             *[TOOLS_BY_NAME[name] for name in sorted(VITA_READ_TOOL_NAMES)],
         ]
     )

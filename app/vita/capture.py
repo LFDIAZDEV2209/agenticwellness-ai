@@ -303,6 +303,20 @@ def explicit_confirmation(text: str | None) -> bool:
     return bool(_AFFIRM.match(value))
 
 
+_BARE_WORD = re.compile(
+    r"acuerdo|adelante|ahead|asi|claro|confirm|confirma|confirmado|confirmed|confirmo|"
+    r"correct|correcto|course|dale|de|do|es|exactly|exacto|favor|go|gracias|guardalo|"
+    r"hazlo|it|lo|of|ok|okay|please|por|record|registralo|right|s|save|si|supuesto|sure|"
+    r"thank|thanks|that|thats|vale|vita|yeah|yep|yes|you"
+)
+
+
+def bare_confirmation(text: str | None) -> bool:
+    """Subconjunto estricto de la regla explícita: un «sí» sin ninguna otra petición."""
+    words = re.findall(r"\w+", normalize(text or ""))
+    return explicit_confirmation(text) and all(_BARE_WORD.fullmatch(word) for word in words)
+
+
 def confirmation_text(state: Mapping[str, Any], configurable: Mapping[str, Any]) -> str:
     """Mensaje actual del paciente; en voz, solo la última frase transcrita."""
     voice_text = configurable.get("voice_user_text")

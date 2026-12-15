@@ -28,9 +28,10 @@ from app.observability.turn_trace import (
     persist_turn,
 )
 from app.safety.vita_delivery import classify_output, fallback_text, fingerprint, safety_reason
+from app.vita.capture import bare_confirmation, has_pending_proposals
 from app.vita.client import VitaAccessError, read_catalog
 from app.vita.locking import ThreadBusyError
-from app.vita.pilot import pilot_context, pilot_exchange, pilot_steps
+from app.vita.pilot import pilot_context, pilot_exchange, voice_steps
 from app.vita.runtime import resolve_turn
 from app.voice import client_ui, evidence, supplements
 from app.voice.context import verify_context
@@ -243,7 +244,8 @@ async def completion(
             turn, record, payload, session, base_graph, request_started, switch, ui_history,
             call, args.get("action") if args else None, revision, reply.get("text"),
             clarification=reply.get("clarification", False),
-            capture_order=reply.get("capture_order"),
+            capture_order=reply.get("capture_order"), capture=reply.get("capture", False),
+            plan=reply.get("plan"),
         )
 
     if not planner_screen or admission.action != "control":
@@ -251,6 +253,8 @@ async def completion(
 
     async def planned_stream():
         nonlocal revision
+        confirming = False
+        utterance = payload.messages[latest_user_index(payload.messages)].content
         try:
             screen_data = planner_screen
             lang = conversation_language(payload.messages, record.language)
@@ -275,6 +279,9 @@ async def completion(
                         await history_service.before_turn_locked(base_graph, cfg)
                         current = await base_graph.aget_state(cfg)
                         messages = (current.values or {}).get("messages", [])
+                        confirming = has_pending_proposals(
+                            current.values or {}
+                        ) and bare_confirmation(utterance)
                         prior = recent_voice_data(messages, record.id, ordinal)
                         pending = pending_voice_order(messages, record.id, ordinal)
                         await voice_store.check_current(admission)
@@ -282,9 +289,9 @@ async def completion(
                         screen_data = {"screen": planner_screen, "contextDataOnly": prior}
                         if pending:
                             screen_data["pendingOrder"] = pending
-            args = await client_ui.choose(
-                payload.messages[latest_user_index(payload.messages)].content,
-                screen_data, ui_history, reply=reply, english=lang == "en",
+            # Un sí a la propuesta vigente no es una orden nueva: no hay nada que planificar.
+            args = None if confirming else await client_ui.choose(
+                utterance, screen_data, ui_history, reply=reply, english=lang == "en",
             )
             if args:
                 await voice_store.check_current(admission)
@@ -337,7 +344,8 @@ async def _deliver_turn(
     session, base_graph, request_started: float, switch: str | None,
     ui_history: list, ui_call: dict | None, action: str | None, revision: dict | None,
     short_reply: str | None,
-    *, clarification: bool = False, capture_order: str | None = None,
+    *, clarification: bool = False, capture_order: str | None = None, capture: bool = False,
+    plan: dict | None = None,
 ) -> StreamingResponse:
     settings = get_settings()
     ordinal = admission.ordinal
@@ -505,7 +513,10 @@ async def _deliver_turn(
                         )
                         await voice_store.check_current(admission, completed_ok=True)
                     text = VoiceSentenceEmitter(request.language).finish(
-                        fallback_text(reason, request.language) if reason else saved,
+                        # La pregunta guardada ante una salida incompleta es texto propio.
+                        fallback_text(reason, request.language)
+                        if reason and not (stored_reason == "empty_answer" and saved.strip())
+                        else saved,
                         has_results=voice_turn_has_results(current.values or {}),
                         allow_standalone=True,
                     )
@@ -522,6 +533,17 @@ async def _deliver_turn(
                     yield 'data: {"error":{"code":"voice_turn_interrupted"}}\n\n'
 
         return StreamingResponse(replay(), media_type="text/event-stream")
+    if capture and not ui_history:
+        config["configurable"]["voice_capture"] = True
+    if ui_history:
+        plan = None
+    if plan:
+        config["configurable"]["voice_plan"] = plan
+    navigating = bool(plan and plan["only_navigate"])
+    if navigating:
+        config["configurable"]["vita_ui_reply"] = client_ui.navigation_reply(
+            request.language == "en"
+        )
     if short_reply:
         config["configurable"]["vita_ui_reply"] = short_reply
         if clarification:
@@ -581,6 +603,10 @@ async def _deliver_turn(
                 config["configurable"]["pilot_screen"] = pilot["screen"]
                 config["configurable"]["pilot_ready"] = pilot.get("ready")
                 config["configurable"]["pilot_batch"] = pilot.get("batch") is True
+        if navigating and not pilot:
+            config["configurable"]["vita_ui_reply"] = client_ui.navigation_reply(
+                request.language == "en", available=False
+            )
         graph = AdmittedVoiceGraph(
             turn.graph, voice_store, admission, wait_timeout=settings.vita_turn_timeout
         )
@@ -639,11 +665,11 @@ async def _deliver_turn(
                     raise VoiceContextError("voice_turn_obsolete", 409)
                 completed = True
                 if pilot and not short_reply and not safety_reason(message):
-                    steps = pilot_steps(
+                    steps = voice_steps(
                         state.get("messages", [])[state.get("turn_start_index", 0):],
                         _public_actions(state, request.language),
-                        "voice",
                         batch=pilot.get("batch") is True,
+                        planned=plan["steps"] if plan else None,
                     )
                     if steps:
                         await pilot_exchange("publish", record.user_id, {

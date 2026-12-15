@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from app.tools.vita import VITA_READ_TOOL_NAMES
 from app.vita.actions import VITA_DESTINATIONS
 from app.vita.capture import (
+    CheckinArguments,
     MeasurementArguments,
     PrnArguments,
     ProtocolStepArguments,
@@ -375,6 +376,22 @@ def slots(op: str, value: str, text: str = "") -> dict:
 
 
 CAPTURE_QUESTIONS = {
+    "record_meal": (
+        "¿Fue desayuno, almuerzo, merienda o cena?",
+        "Was it breakfast, lunch, a snack or dinner?",
+    ),
+    "record_meal_food": (
+        "¿Qué comiste y en qué comida fue?",
+        "What did you eat, and for which meal?",
+    ),
+    "record_water": (
+        "¿Cuánta agua tomaste, en vasos o mililitros?",
+        "How much water did you drink, in glasses or milliliters?",
+    ),
+    "record_checkin": (
+        "¿Cómo está tu ánimo, del 1 al 5?",
+        "How is your mood, from 1 to 5?",
+    ),
     "record_measurement": (
         "¿Qué medida, valor y unidad registro?",
         "What measurement, value and unit?",
@@ -397,7 +414,74 @@ _CAPTURE_SCHEMAS = {
     "record_prn_dose": PrnArguments,
     "complete_protocol_step": ProtocolStepArguments,
     "record_symptom": SymptomArguments,
+    "record_water": WaterArguments,
+    "record_checkin": CheckinArguments,
 }
+
+_GLASS_ML = 250  # Vaso estándar de la app, el mismo de WaterArguments.
+_COUNTS = {
+    word: number
+    for number, words in enumerate(
+        ("un uno una a one", "dos two", "tres three", "cuatro four", "cinco five", "seis six"), 1
+    )
+    for word in words.split()
+}
+_GLASSES = re.compile(
+    rf"\b({'|'.join(_COUNTS)}|[1-9]|1\d) (?:vas(?:o|ito)s?|glass(?:es)?) "
+    r"(?:de |of )?(?:agua|water)\b"
+)
+_GLASS_REPORT = re.compile(
+    r"(?:(?:por favor|please|ya|hoy|today|i|me|acabo de) )*"
+    r"(?:registra|registrame|anota|apunta|agrega|tome|bebi|tomarme|tomar|beber|"
+    r"log|record|add|drank|had) "
+)
+
+
+def settle_glasses(decision: dict, text: str) -> dict:
+    """Vasos contados por el titular: la cuenta es del código, no del modelo."""
+    words = " ".join(re.findall(r"\w+", normalize(text)))
+    found = _GLASSES.findall(words)
+    if len(found) != 1 or re.search(r"\b(?:ml|mililitros?|milliliters?|litros?|liters?)\b", words):
+        return decision
+    count = _COUNTS.get(found[0]) or int(found[0])
+    amount = {"amount_ml": count * _GLASS_ML}
+    if ("capture", "record_water") in decision["plan"]:
+        return {**decision, "tools": {**decision["tools"], "record_water": amount}}
+    if decision["intent"] == "clarify" and _GLASSES.fullmatch(_GLASS_REPORT.sub("", words, 1)):
+        order = Sequence(steps=[Operation(op="record_water", value=str(amount["amount_ml"]))])
+        return {**validated(order.expand(), text, {}), "screen": "", "goal": ""}
+    return decision
+
+
+# Otro momento, una corrección o una negación necesitan campos que el plan no lleva.
+_NOT_PLAIN = re.compile(
+    r"\b(?:ayer|anoche|anteayer|antier|yesterday|last night|this morning|esta manana|"
+    r"hace|ago|earlier|antes|before|a las?|at \d\S*|desde|since|"
+    r"corrige|corregir|cambia|correct|change|instead|no|not|nunca|never)\b"
+)
+
+
+def execution_plan(decision: dict, text: str) -> dict | None:
+    """Plan ya validado para no volver a decidirlo. Solo rutas, propuestas y lecturas.
+
+    `direct` es la única propuesta completa. La confirmación sigue siendo otro turno.
+    """
+    steps = decision.get("steps") or []
+    if not decision.get("plan") or any(
+        step.get("type") not in ("navigate", "capture", "read") for step in steps
+    ):
+        return None
+    plan = [{"type": kind, "target": target} for kind, target in decision["plan"]]
+    captures = [step["target"] for step in plan if step["type"] == "capture"]
+    direct = None
+    if len(captures) == 1 and len(plan) == len(steps) and not _NOT_PLAIN.search(normalize(text)):
+        op = captures[0]
+        args = decision["tools"].get(op, {})
+        if op in _CAPTURE_SCHEMAS or op == "snooze_dose":
+            # prepare_execution ya comprobó que el esquema esté completo.
+            direct = {"name": op, "args": args}
+    return {"steps": plan, "capture": bool(captures), "only_navigate": not captures
+            and len(plan) == len(steps), "direct": direct}
 
 
 def prepare_execution(decision: dict) -> dict:
@@ -411,6 +495,7 @@ def prepare_execution(decision: dict) -> dict:
             tools[op] = {**fields, "status": "omitted"}
         # La identidad y hora de la dosis se resuelven en el canal autenticado.
         missing = op == "snooze_dose" and fields.get("snooze_minutes") not in (15, 30, 60)
+        missing = missing or (op == "record_meal" and not fields.get("meal_code"))
         if schema := _CAPTURE_SCHEMAS.get(op):
             try:
                 schema.model_validate(fields)

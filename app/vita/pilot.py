@@ -26,6 +26,18 @@ class PilotStep(BaseModel):
         json_schema_extra={"enum": sorted({t for values in TARGETS.values() for t in values})}
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def capture_is_not_a_route(cls, value: Any) -> Any:
+        """Una propuesta nunca es un destino. Su nombre identifica el tipo sin ambigüedad."""
+        if (
+            isinstance(value, dict)
+            and value.get("type") == "navigate"
+            and value.get("target") in TARGETS["capture"]
+        ):
+            return {**value, "type": "capture"}
+        return value
+
     @model_validator(mode="after")
     def catalog(self) -> "PilotStep":
         if self.target not in TARGETS.get(self.type, ()):
@@ -72,18 +84,24 @@ def enabled(config: dict, channel: str) -> bool:
 
 
 def pilot_steps(
-    turn: list, actions: list[dict[str, Any]], channel: str, *, batch: bool = False
+    turn: list, actions: list[dict[str, Any]], channel: str, *, batch: bool = False,
+    planned: list[dict[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Vincula cada paso a su propuesta de este turno, solo en clientes compatibles."""
+    """Vincula cada paso a su propuesta de este turno, solo en clientes compatibles.
+
+    `planned` son pasos ya validados por el servidor y sustituyen a los del modelo.
+    """
     if channel not in {"voice", "text"} or any(
         a.get("type") not in {"navigate", "capture_proposal"} for a in actions
     ):
         return []
-    plans = [m for m in turn if isinstance(m, ToolMessage) and m.name == "plan_ui_actions"]
-    if len(plans) != 1 or plans[0].status != "success":
-        return []
+    if planned is None:
+        plans = [m for m in turn if isinstance(m, ToolMessage) and m.name == "plan_ui_actions"]
+        if len(plans) != 1 or plans[0].status != "success":
+            return []
+        planned = plans[0].artifact
     try:
-        plan = PilotPlan(steps=plans[0].artifact)
+        plan = PilotPlan(steps=planned)
     except ValidationError:
         return []
     captures = [a for a in actions if a.get("type") == "capture_proposal"]
@@ -108,6 +126,27 @@ def pilot_steps(
         else:
             result.append(step.model_dump())
     return [] if captures else result
+
+
+def voice_steps(
+    turn: list, actions: list[dict[str, Any]], *, batch: bool, planned: list | None
+) -> list[dict[str, Any]]:
+    """Pasos a publicar. Una propuesta firmada no se pierde porque el modelo omita el plan."""
+    if planned and (steps := pilot_steps(turn, actions, "voice", batch=batch, planned=planned)):
+        return steps
+    if any(
+        isinstance(m, ToolMessage) and m.name == "plan_ui_actions" and m.status == "success"
+        for m in turn
+    ):
+        return pilot_steps(turn, actions, "voice", batch=batch)
+    proposed = [
+        {"type": "capture", "target": a["kind"]}
+        for a in actions
+        if a.get("type") == "capture_proposal"
+    ]
+    return (
+        pilot_steps(turn, actions, "voice", batch=batch, planned=proposed) if proposed else []
+    )
 
 
 async def pilot_exchange(
