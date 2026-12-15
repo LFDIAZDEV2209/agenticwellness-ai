@@ -57,6 +57,19 @@ El código es el de `vita_ui_return_invalid`: `invalid_ui_binding` (la firma no 
 
 El identificador es solo diagnóstico: el proveedor lo cambia siempre y no decide el rechazo. Por ejemplo, `foreign_same_args`: volvió con otro identificador y otros argumentos. Si el retorno no se puede leer, `unreadable`. El paso, la longitud y la forma de los argumentos siguen solo en el log.
 
+### Piloto sin contexto
+
+Si la sesión del piloto no se puede leer, Vita responde hablando, no mueve la pantalla y el turno acaba como `completed`. La etapa `pilot_context` lo muestra como fallo, `unavailable`:
+
+| Motivo | Quién | Qué pasó |
+| --- | --- | --- |
+| `decrypt` | API | No pudo descifrar la sesión; por ejemplo, un despliegue cambió la clave durante la llamada |
+| `store` | API | Falló el almacén |
+| `upstream_error` | IA | La API respondió con error |
+| `transport` | IA | La API no respondió |
+
+El evento de la API lleva su versión, y así se liga el fallo al despliegue. No se registra la falta de sesión: es normal si la app no usa el piloto.
+
 ### Eventos perdidos
 
 La captura es de mejor esfuerzo y puede descartar. Quien emite cuenta lo que perdió y lo envía como `capture/lost`, con `amount`, cuando la IA vuelve a responder. Se guarda sin sesión ni turno. `amount` es obligatorio en esa etapa y se rechaza en las demás. La suma es un mínimo: lo que sigue en memoria al parar una instancia no llega a contarse aquí.

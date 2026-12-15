@@ -104,6 +104,12 @@
         "unknown"
       ]
     },
+    "pilot_context": {
+      "sources": ["ai", "api"],
+      "ok": [],
+      "fail": ["unavailable"],
+      "reasons": ["decrypt", "store", "transport", "upstream_error", "unknown"]
+    },
     "capture": { "sources": ["ai", "api"], "ok": [], "fail": ["lost"] },
     "publish": { "sources": ["api"], "ok": ["published"], "fail": ["stale", "rejected"] },
     "ready": { "sources": ["api"], "ok": ["ready"], "fail": ["stale"] },
