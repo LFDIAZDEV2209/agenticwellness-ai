@@ -64,6 +64,24 @@ def persisted(db, c, receipt, patient, turn, now):
     return bool(actual and expected is not None and actual[0] == expected)
 
 
+# Un foco visible demuestra acceso a la sección, nunca que se haya leído el dato.
+_FOCUS = {
+    ("wellness-goal", "Ver objetivo"): "goal",
+    ("wellness-pace", "Ver ritmo"): "pace",
+    ("wellness-privacy", "Ver políticas"): "privacy",
+    ("wellness-supplements", "Ver suplementos"): "supplements",
+}
+_EFFECTS = {
+    ("com", "tab", "Para ti"): "feed",
+    ("com", "tab", "Siguiendo"): "following",
+    ("com", "tab", "Clubes"): "clubs",
+    ("home", "swipe", "Carrusel"): "next_card",
+    ("wellness-exercise", "tab", "Martes"): "tuesday",
+    ("wellness-plan", "tab", "Calendario"): "year",
+    ("wellness-supplements-new", "draft", "Dosis"): "dose_two",
+}
+
+
 def judge(c, r):
     m = r["browser"]
     acts = m["actions"]
@@ -123,6 +141,27 @@ def judge(c, r):
         return "ok" if m.get("panic") else "sin_revision_sos"
     if c.op == "tab" and c.screen == "wellness-diet" and c.target == "Historial":
         return "ok" if m.get("panel") == "wl-diet-tab-historial" else "pestana_incorrecta"
+    key = (c.screen, c.target)
+    if c.op == "read" and key in _FOCUS:
+        if m["screen"] != c.screen or m.get("effect") != _FOCUS[key]:
+            return "foco_no_verificado"
+        return "lectura_no_verificada"
+    expected = _EFFECTS.get((c.screen, c.op, c.target))
+    if expected:
+        destination = "wellness-year" if expected == "year" else c.screen
+        action = {"draft": "type", "swipe": "swipe"}.get(c.op, "tap")
+        if (
+            len(steps) != 1
+            or m["writes"]
+            or steps[0].get("before") != c.screen
+            or steps[0].get("action") != action
+        ):
+            return "estado_inesperado"
+        if m["screen"] != destination or steps[0].get("after") != destination:
+            return "destino_no_montado"
+        if m.get("effect") != expected:
+            return "efecto_no_verificado"
+        return "ok"
     return "sin_postcondicion_verificada"
 
 
