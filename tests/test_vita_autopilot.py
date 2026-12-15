@@ -6,9 +6,20 @@ from types import SimpleNamespace
 import pytest
 
 from evals.vita.autopilot.asr import corpus, errors, report, words
-from evals.vita.autopilot.judge import judge, summary
+from evals.vita.autopilot.judge import judge, pending_assessment, summary
 from evals.vita.autopilot.matrix import Budget, sample
 from evals.vita.cases import load
+
+
+def test_assessment_requires_seeded_pending_assignment():
+    def response(identifier, status):
+        return {"data": {"assignments": [{"id": identifier, "status": status}]}}
+
+    assert pending_assessment(response("seed", "pending"), "seed")
+    assert not pending_assessment(response("other", "pending"), "seed")
+    assert not pending_assessment(response("seed", "completed"), "seed")
+    for result in (None, {}, {"data": None}, {"data": {"assignments": []}}):
+        assert not pending_assessment(result, "seed")
 
 
 def test_matrix():
