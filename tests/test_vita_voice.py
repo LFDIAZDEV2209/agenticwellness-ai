@@ -79,8 +79,13 @@ class SimulatedStore:
             raise VoiceContextError("voice_session_inactive")
         return self.record
 
-    async def issued_prefix(self, sid, ordinal):
-        return self.receipts[ordinal].prefix_hash if ordinal in self.receipts else None
+    async def issued_step(self, sid, ordinal):
+        turn = self.receipts.get(ordinal)
+        return (turn.prefix_hash, turn.pending_step) if turn else None
+
+    async def expect_step(self, admission, signature):
+        await self.check_current(admission)
+        self.receipts[admission.ordinal].pending_step = signature
 
     async def _binding(self, binding):
         record = await self.get(binding.session_id)
@@ -92,12 +97,23 @@ class SimulatedStore:
             raise VoiceContextError("voice_context_binding")
 
     async def admit_turn(
-        self, binding, ordinal, provider_turn, prefix, previous, *, phase="utterance"
+        self, binding, ordinal, provider_turn, prefix, previous, *, phase="utterance",
+        returning=None,
     ):
         async with self.lock:
             await self._binding(binding)
             latest = self.receipts[max(self.receipts)] if self.receipts else None
             existing = self.receipts.get(ordinal)
+            if returning is not None:
+                if (
+                    existing is None or latest.ordinal != ordinal
+                    or existing.status != "control" or not existing.pending_step
+                ):
+                    raise VoiceContextError("ui_step_not_pending", 409)
+                if existing.pending_step != returning:
+                    raise VoiceContextError("invalid_ui_binding", 409)
+            if existing:
+                existing.pending_step = None
             prior = self.receipts.get(ordinal - 1) if existing else latest
             flags = {
                 "previous_hash_matches": previous
@@ -155,6 +171,7 @@ class SimulatedStore:
                     prefix_hash=prefix,
                     status="control" if phase == "control" else "running",
                     response_message_id=f"voice:{binding.session_id}:{ordinal}:bot",
+                    pending_step=None,
                 )
                 self.receipts[ordinal] = turn
                 action = "control" if phase == "control" else "run"
@@ -576,14 +593,16 @@ async def test_vita_ui_elevenlabs_stream_and_tool_result_share_one_turn(rig):
             {"role": "assistant", "content": None, "tool_calls": [call]},
             {"role": "tool", "content": json.dumps(result), "tool_call_id": call["id"]},
         ])
-        saved = call["id"]
-        call["id"] = request["messages"][-1]["tool_call_id"] = "forged"
+        saved = call["function"]["arguments"]
+        call["function"]["arguments"] = '{"action":"tap","ref":"forged"}'
         forged = await post(rig, request)
         # Un retorno que no es nuestro no se ejecuta ni cuelga la llamada.
         assert forged.status_code == 200 and "¿Me lo repites?" in forged.text
         assert '"tool_calls"' not in forged.text
         rig.resolver.assert_not_awaited()
-        call["id"] = request["messages"][-1]["tool_call_id"] = saved
+        call["function"]["arguments"] = saved
+        # El proveedor devuelve otro identificador en cada paso.
+        call["id"] = request["messages"][-1]["tool_call_id"] = f"ajeno-{index}"
     final = await post(rig, request)
     assert final.status_code == 200
     assert "La pantalla cambió" in final.text
@@ -772,14 +791,81 @@ async def test_invalid_ui_return_asks_again_and_logs_only_its_shape(
     rig.resolver.assert_not_awaited()
 
 
+def returned(request, call, **changes):
+    """Forma real de ElevenLabs: acuse aparte, llamada sin texto y resultado."""
+    call = {**call, **changes}
+    tail = [
+        {"role": "assistant", "content": "Un momento."},
+        {"role": "assistant", "content": None, "tool_calls": [call]},
+        {"role": "tool", "content": OBSERVED, "tool_call_id": call["id"]},
+    ]
+    return {**request, "messages": [*request["messages"], *tail]}
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+@pytest.mark.parametrize(
+    "rewrite,trace",
+    [
+        (lambda own: own[:39], "id=cut:39 hex=no kind=call_ui"),
+        (lambda own: "qa_" + "1a2b3c4d-" * 4, "id=foreign:39 hex=no kind=qa"),
+        (lambda own: own, "id=own:40 hex=yes kind=call_ui"),
+    ],
+    ids=["recortado", "ajeno", "propio"],
+)
+async def test_provider_call_id_never_decides(rig, ui_call, caplog, language, rewrite, trace):
+    """En dev el proveedor devuelve otro id de 39 caracteres: el paso pendiente es el que manda."""
+    request, call = await ui_call(language)
+    given = rewrite(call["id"])
+    with caplog.at_level("INFO"):
+        response = await post(rig, returned(request, call, id=given))
+    assert response.status_code == 200
+    assert ("I stopped." if language == "en" else "Me detuve.") in response.text
+    assert f"vita_ui_return {trace}" in caplog.text
+    assert call["id"] not in caplog.text and given not in caplog.text
+
+
+@pytest.mark.parametrize("case", ["repetido", "sin_paso", "otra_sesion", "ids_distintos"])
+async def test_return_without_its_pending_step_runs_nothing(rig, ui_call, case):
+    request, call = await ui_call()
+    again = returned(request, call)
+    if case == "repetido":
+        assert "Me detuve." in (await post(rig, again)).text
+    elif case == "sin_paso":
+        rig.store.receipts[1].pending_step = None
+    elif case == "otra_sesion":
+        rig.store.receipts[1].pending_step = vita_voice.client_ui.signature(
+            get_settings().vita_voice_context_secret, "otra", rig.store.receipts[1].prefix_hash,
+            [json.loads(call["function"]["arguments"])],
+        )
+    else:
+        again["messages"][-1]["tool_call_id"] = "otro"
+    rig.resolver.reset_mock()
+    response = await post(rig, again)
+    assert response.status_code == 200 and "¿Me lo repites?" in response.text
+    rig.resolver.assert_not_awaited()
+
+
+def test_signature_covers_session_words_and_every_step():
+    ui = vita_voice.client_ui
+    steps = [{"action": "observe"}, {"action": "scroll", "offset": 5}]
+    signed = ui.signature("secreto", "s1", "a" * 64, steps)
+    for changed in (
+        ("otro", "s1", "a" * 64, steps), ("secreto", "s2", "a" * 64, steps),
+        ("secreto", "s1", "b" * 64, steps), ("secreto", "s1", "a" * 64, steps[:1]),
+        ("secreto", "s1", "a" * 64, steps[::-1]),
+        ("secreto", "s1", "a" * 64, [{"action": "tap"}, steps[1]]),
+        ("secreto", "s1", "a" * 64, [steps[0], {"action": "scroll", "offset": -5}]),
+    ):
+        assert ui.signature(*changed) != signed
+
+
 @pytest.mark.parametrize(
     "change,expected",
     [
-        ("id", "step=0 id=foreign:30 prefix=same args=action:s extra=0 match=none"),
-        ("nulls", "step=0 id=own:40 prefix=same args=action:s-ref:N-value:s extra=0 match=args"),
-        ("extra", "step=0 id=own:40 prefix=same args=action:s extra=1 match=args"),
-        ("tampered", "step=0 id=own:40 prefix=same args=action:s-ref:s extra=0 match=none"),
-        ("prefix", "step=0 id=own:40 prefix=changed args=action:s extra=0 match=prefix"),
+        ("nulls", "prefix=same args=action:s-ref:N-value:s extra=0 match=args"),
+        ("extra", "prefix=same args=action:s extra=1 match=args"),
+        ("tampered", "prefix=same args=action:s-ref:s extra=0 match=args"),
+        ("prefix", "prefix=changed args=action:s extra=0 match=prefix"),
     ],
 )
 async def test_binding_mismatch_is_explained_without_content(
@@ -788,9 +874,7 @@ async def test_binding_mismatch_is_explained_without_content(
     """La forma real de ElevenLabs: acuse aparte, llamada sin texto y resultado."""
     request, call = await ui_call()
     args = json.loads(call["function"]["arguments"])
-    if change == "id":
-        call["id"] = "toolu_" + "S" * 24
-    elif change == "nulls":
+    if change == "nulls":
         args |= {"ref": None, "value": ""}
     elif change == "extra":
         args["secreto"] = "dato privado"
@@ -807,7 +891,8 @@ async def test_binding_mismatch_is_explained_without_content(
     with caplog.at_level("WARNING"):
         response = await post(rig, request)
     assert response.status_code == 200 and "¿Me lo repites?" in response.text
-    assert f"code=invalid_ui_binding shape=at-a1-tti {expected}" in caplog.text
+    detail = f"step=0 id=own:40 hex=yes kind=call_ui {expected}"
+    assert f"code=invalid_ui_binding shape=at-a1-tti {detail}" in caplog.text
     for private in ("dato privado", "secreto", call["id"]):
         assert private not in caplog.text
     rig.resolver.assert_not_awaited()

@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import hmac
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -70,6 +71,8 @@ class VitaVoiceTurn(Base):
     prefix_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     response_message_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    # Firma del único paso de pantalla emitido y aún sin responder. Se consume al volver.
+    pending_step: Mapped[str | None] = mapped_column(String(64))
 
 
 class VoiceContextError(Exception):
@@ -148,12 +151,15 @@ class VoiceStore:
         previous_hash: str,
         *,
         phase: Literal["utterance", "control"] = "utterance",
+        returning: str | None = None,
     ) -> TurnAdmission:
         """Una decisión durable; el contador externo solo es metadato.
 
         La fila de sesión serializa admisión, supersesión y fencing de escrituras.
         Nunca se espera un LLM ni un advisory lock dentro de esta transacción.
         El llamador entrega el ordinal/prefijo CANÓNICOS y una fase validada.
+        ``returning`` es la firma recalculada de un retorno de pantalla: consume el paso
+        pendiente del turno vigente, una sola vez. Cualquier otra admisión lo descarta.
         """
         if (
             phase not in {"utterance", "control"}
@@ -170,6 +176,18 @@ class VoiceStore:
             await self._binding_locked(session, binding)
             latest = await self._latest(session, binding.session_id)
             existing = await session.get(VitaVoiceTurn, (binding.session_id, ordinal))
+            if returning is not None:
+                if (
+                    existing is None
+                    or latest.ordinal != ordinal
+                    or existing.status != "control"
+                    or not existing.pending_step
+                ):
+                    raise VoiceContextError("ui_step_not_pending", 409)
+                if not hmac.compare_digest(existing.pending_step, returning):
+                    raise VoiceContextError("invalid_ui_binding", 409)
+            if existing:
+                existing.pending_step = None
             prior = (
                 await session.get(VitaVoiceTurn, (binding.session_id, ordinal - 1))
                 if existing and ordinal > 1
@@ -349,14 +367,18 @@ class VoiceStore:
                 raise VoiceContextError("voice_session_inactive")
             return record
 
-    async def issued_prefix(self, session_id: str, ordinal: int) -> str | None:
-        """Firma del historial con la que se admitió el turno. Solo diagnóstico."""
+    async def expect_step(self, admission: TurnAdmission, signature: str) -> None:
+        """Guarda el paso que se va a emitir. Un turno reemplazado ya no puede emitirlo."""
         async with async_session() as session:
-            return await session.scalar(
-                select(VitaVoiceTurn.prefix_hash).where(
-                    VitaVoiceTurn.session_id == session_id, VitaVoiceTurn.ordinal == ordinal
-                )
-            )
+            turn = await self._current_locked(session, admission)
+            turn.pending_step = signature
+            await session.commit()
+
+    async def issued_step(self, session_id: str, ordinal: int) -> tuple[str, str | None] | None:
+        """Firma del historial admitido y paso pendiente del turno. Solo diagnóstico."""
+        async with async_session() as session:
+            turn = await session.get(VitaVoiceTurn, (session_id, ordinal))
+            return (turn.prefix_hash, turn.pending_step) if turn else None
 
     async def get_owned(self, session_id: str, user_id: str, thread_id: str) -> VitaVoiceSession:
         async with async_session() as session:

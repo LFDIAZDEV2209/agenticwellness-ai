@@ -73,15 +73,21 @@ def advertised(tools):
     )
 
 
-def identity(secret, session, prefix, step, args):
-    raw = json.dumps([session, prefix, step, args], sort_keys=True, separators=(",", ":")).encode()
+def signature(secret, session, prefix, steps) -> str:
+    """Firma exacta de los pasos de pantalla del turno, en orden, y de lo que dijo el titular.
+
+    El servidor la guarda como paso pendiente. El proveedor cambia el identificador de la llamada
+    al reenviar el historial, así que el identificador devuelto nunca decide nada.
+    """
+    raw = json.dumps([session, prefix, steps], sort_keys=True, separators=(",", ":")).encode()
     return "call_ui_" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()[:32]
 
 
-def tool_chunk(secret, session, prefix, step, args):
+def tool_chunk(binding, done, args):
+    """Siguiente paso, firmado junto con los que ya hizo el dispositivo en este turno."""
     return {
         "index": 0,
-        "id": identity(secret, session, prefix, step, args),
+        "id": signature(*binding, [*done, args]),
         "type": "function",
         "function": {"name": "vita_ui", "arguments": json.dumps(args, separators=(",", ":"))},
     }
@@ -107,45 +113,57 @@ def chain_shape(messages) -> str:
     return "-".join(codes)
 
 
-def binding_mismatch(messages, binding, issued_prefix: str | None) -> str:
-    """Qué parte de la firma no casa, en códigos. Nunca valores, refs ni identificadores.
+def returned_id(messages, emitted: str | None) -> str:
+    """Cómo vuelve el identificador de la última llamada, en códigos. Solo diagnóstico.
 
-    id: own (formato nuestro) o foreign, con su longitud. prefix: same, changed o unknown respecto
-    al turno admitido. args: claves del contrato con la inicial de su tipo, y cuántas son ajenas.
-    match: cambio que por sí solo explica el rechazo.
+    id: own (el emitido), cut (el emitido, recortado por el final) o foreign, con su longitud.
+    hex: si contiene nuestro hexadecimal. kind: prefijo de letras del proveedor, si lo hay.
+    """
+    calls = [m.tool_calls[0] for m in messages[latest_user_index(messages) + 1 :] if m.tool_calls]
+    given = str(calls[-1].get("id") or "") if calls else ""
+    source = "foreign"
+    if emitted and given:
+        source = "own" if given == emitted else "cut" if emitted.startswith(given) else source
+    inside = bool(emitted) and emitted.removeprefix("call_ui_") in given
+    kind = re.match(r"[a-z]{1,12}(?:_[a-z]{1,12})?(?=[_-])", given)
+    return (
+        f"id={source}:{len(given)} hex={'yes' if inside else 'no'} kind={kind[0] if kind else '-'}"
+    )
+
+
+def binding_mismatch(messages, binding, issued: tuple[str, str | None] | None) -> str:
+    """Por qué no casa el retorno, en códigos. Nunca valores, refs ni identificadores.
+
+    issued: firma del historial y paso pendiente del turno admitido.
+    prefix: same, changed o unknown respecto al texto del turno admitido.
+    args: claves del último paso con la inicial de su tipo, y cuántas son ajenas al contrato.
+    match: lo que explica el rechazo, prefix, args o none.
     """
     secret, session, prefix = binding
+    admitted, pending = issued or (None, None)
     calls = [m.tool_calls[0] for m in messages[latest_user_index(messages) + 1 :] if m.tool_calls]
-    for step, call in enumerate(calls):
-        with suppress(ValueError, TypeError, KeyError, RecursionError):
-            given = str(call["id"])
-            args = json.loads(call["function"]["arguments"])
-            if not isinstance(args, dict) or given == identity(secret, session, prefix, step, args):
-                continue
-            own = re.fullmatch(r"call_ui_[0-9a-f]{32}", given)
-            known = [k for k in ("action", "offset", "ref", "value") if k in args]
-            compact = {k: args[k] for k in known if args[k] not in (None, "")}
-            origins = {"prefix": (issued_prefix or prefix, args), "args": (prefix, compact),
-                       "both": (issued_prefix or prefix, compact)}
-            match = next(
-                (name for name, (source, sent) in origins.items()
-                 if given == identity(secret, session, source, step, sent)),
-                "none",
-            )
-            turn = ("unknown" if issued_prefix is None
-                    else "same" if issued_prefix == prefix else "changed")
-            shape = "-".join(f"{k}:{type(args[k]).__name__[0]}" for k in known) or "empty"
-            return (
-                f"step={step} id={'own' if own else 'foreign'}:{len(given)} prefix={turn} "
-                f"args={shape} extra={len(args) - len(known)} match={match}"
-            )
+    with suppress(ValueError, TypeError, KeyError, IndexError, RecursionError):
+        steps = [json.loads(call["function"]["arguments"]) for call in calls]
+        args = steps[-1]
+        turn = "unknown" if not admitted else "same" if admitted == prefix else "changed"
+        match = "none"
+        if pending and turn == "same":
+            match = "args"
+        elif pending and admitted and pending == signature(secret, session, admitted, steps):
+            match = "prefix"
+        known = [k for k in ("action", "offset", "ref", "value") if k in args]
+        shape = "-".join(f"{k}:{type(args[k]).__name__[0]}" for k in known) or "empty"
+        return (
+            f"step={len(steps) - 1} {returned_id(messages, pending)} prefix={turn} "
+            f"args={shape} extra={len(args) - len(known)} match={match}"
+        )
     return "unreadable"
 
 
-def chain(messages, binding=None):
+def chain(messages):
     """El texto de la herramienta se trata como datos. Nunca forma parte del mensaje del titular."""
     # El proveedor puede devolver el acuse hablado («Un momento.») como mensaje aparte. No ordena
-    # nada: cada paso sigue ligado por su identificador firmado.
+    # nada. La firma del paso pendiente se comprueba al admitir el turno, no aquí.
     tail = [
         message
         for message in messages[latest_user_index(messages) + 1 :]
@@ -176,10 +194,6 @@ def chain(messages, binding=None):
         if not isinstance(args, dict):
             raise ValueError("invalid_ui_payload")
         payload = _device_result(result.content)
-        if binding and not hmac.compare_digest(
-            identity(*binding, index // 2, args).encode(), result.tool_call_id.encode()
-        ):
-            raise ValueError("invalid_ui_binding")
         history.append((args, payload))
     return history
 

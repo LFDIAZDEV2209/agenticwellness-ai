@@ -276,42 +276,64 @@ async def completion(
             and client_ui.advertised(payload.tools)
         )
         ui_binding = (settings.vita_voice_context_secret, record.id, prefix)
+
+        async def reject_return(code: str) -> StreamingResponse:
+            # El proveedor reintenta un rechazo y después cuelga. No se ejecuta nada: se pide
+            # la orden otra vez.
+            detail = ""
+            if code in {"invalid_ui_binding", "ui_step_not_pending"}:
+                issued = None
+                with suppress(Exception):
+                    # Solo diagnóstico: un fallo de lectura no puede cambiar la respuesta.
+                    issued = await voice_store.issued_step(record.id, ordinal)
+                detail = client_ui.binding_mismatch(payload.messages, ui_binding, issued)
+            logger.warning(
+                "vita_ui_return_invalid code=%s shape=%s %s",
+                code, client_ui.chain_shape(payload.messages), detail,
+            )
+            return _spoken_retry(
+                f"voice:{record.id}:{ordinal}:retry",
+                conversation_language(payload.messages, record.language),
+            )
+
         if ui_return:
             if not eligible:
                 raise HTTPException(status_code=403, detail="vita_ui_unavailable")
             try:
-                ui_history = client_ui.chain(payload.messages, ui_binding)
+                ui_history = client_ui.chain(payload.messages)
             except ValueError as exc:
-                # El proveedor reintenta un rechazo y después cuelga. No se ejecuta nada: se pide
-                # la orden otra vez.
-                detail = ""
-                if str(exc) == "invalid_ui_binding":
-                    issued = None
-                    with suppress(Exception):
-                        # Solo diagnóstico: un fallo de lectura no puede cambiar la respuesta.
-                        issued = await voice_store.issued_prefix(record.id, ordinal)
-                    detail = client_ui.binding_mismatch(payload.messages, ui_binding, issued)
-                logger.warning(
-                    "vita_ui_return_invalid code=%s shape=%s %s",
-                    str(exc), client_ui.chain_shape(payload.messages), detail,
-                )
-                return _spoken_retry(
-                    f"voice:{record.id}:{ordinal}:retry",
-                    conversation_language(payload.messages, record.language),
-                )
+                return await reject_return(str(exc))
         if eligible and not switch and (ui_return or payload.messages[-1].role == "user"):
             screen = await pilot_context(record.user_id, record.id)
             if screen and not screen.get("ready") and len(ui_history) <= client_ui.MAX_STEPS:
                 planner_screen = screen["screen"]
         binding = VoiceBinding(record.id, record.user_id, record.thread_id, record.conversation_id)
-        admission = await voice_store.admit_turn(
-            binding,
-            ordinal,
-            x_vita_turn,
-            prefix,
-            previous,
-            phase="control" if switch or planner_screen else "utterance",
-        )
+        try:
+            admission = await voice_store.admit_turn(
+                binding,
+                ordinal,
+                x_vita_turn,
+                prefix,
+                previous,
+                phase="control" if switch or planner_screen else "utterance",
+                returning=(
+                    client_ui.signature(*ui_binding, [args for args, _ in ui_history])
+                    if ui_history else None
+                ),
+            )
+        except VoiceContextError as exc:
+            if str(exc) not in {"invalid_ui_binding", "ui_step_not_pending"}:
+                raise
+            return await reject_return(str(exc))
+        if ui_history:
+            # El proveedor puede cambiar el identificador: se anota cómo, nunca su valor.
+            logger.info(
+                "vita_ui_return %s",
+                client_ui.returned_id(
+                    payload.messages,
+                    client_ui.signature(*ui_binding, [args for args, _ in ui_history]),
+                ),
+            )
         if admission.action == "wait":
             admission = await voice_store.wait_for_turn(
                 admission, timeout=settings.vita_turn_timeout
@@ -331,7 +353,8 @@ async def completion(
     reply = {}
 
     async def deliver(turn: TurnAdmission, args: dict | None = None) -> StreamingResponse:
-        call = client_ui.tool_chunk(*ui_binding, len(ui_history), args) if args else None
+        done = [step for step, _ in ui_history]
+        call = client_ui.tool_chunk(ui_binding, done, args) if args else None
         return await _deliver_turn(
             turn, record, payload, session, base_graph, request_started, switch, ui_history,
             call, args.get("action") if args else None, revision, reply.get("text"),
@@ -545,7 +568,10 @@ async def _deliver_turn(
                     voice_store, admission, config, timeout=settings.vita_turn_timeout
                 ):
                     await history_service.before_turn_locked(base_graph, config)
-                    await voice_store.check_current(admission)
+                    if ui_call:
+                        await voice_store.expect_step(admission, ui_call["id"])
+                    else:
+                        await voice_store.check_current(admission)
                     if ui_call:
                         logger.info(
                             "vita_ui_step index=%d elapsed_ms=%d",
