@@ -3,9 +3,11 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using CoppAddresd.Application.Common;
+using CoppAddresd.Application.Features.FoodAi;
 using CoppAddresd.Application.Features.ProgramProgress.Commands.BulkAssignProgramContent;
 using CoppAddresd.Application.Interfaces;
 using CoppAddresd.Infrastructure.Repositories;
+using CoppAddresd.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -34,6 +36,9 @@ public sealed partial class NutritionPlanWorkflowTests
             new WeekSnapshotTaskRow(3, "emocional", 10, 1), new WeekSnapshotTaskRow(3, "podcast", 10, 2)
         ]);
         db.HabitTemplates.Add(new() { Id = Guid.NewGuid(), Code = "agua", Name = "Agua", Category = "hidratacion" });
+        foreach (var meal in new[] { "des", "alm", "mer", "cen" })
+            if (!await db.HabitTemplates.AnyAsync(h => h.Code == meal))
+                db.HabitTemplates.Add(new() { Id = Guid.NewGuid(), Code = meal, Name = meal, Category = "nutricion" });
         await db.SaveChangesAsync();
         await VitaAMetricAsync(db, "weight", "kg", "kg", "body_comp");
         var day = seed.Start.AddDays(2);
@@ -48,6 +53,9 @@ public sealed partial class NutritionPlanWorkflowTests
             configureServices: services =>
             {
                 AddNextStepRepositories(services);
+                // El host aislado usa dobles vacíos: sin esto ninguna comida puede proponerse.
+                services.AddScoped<INutritionProvider, DatabaseNutritionProvider>();
+                services.AddScoped<INutritionCalculator, NutritionCalculator>();
                 services.AddSingleton<IStartupFilter>(new AutopilotLog());
                 services.PostConfigure<AiServiceSettings>(v => v.InternalApiKey = key);
             });

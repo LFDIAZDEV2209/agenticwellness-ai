@@ -196,3 +196,23 @@ indica un recargo del 20 % para este vocabulario.
 El control sin términos corresponde a AI `78b07873` y Antares `22f93478`.
 Se cotejaron texto, idioma, voz, velocidad, ruido y duración de cada par.
 No hubo pérdidas de palabras clave respecto al control. Quedaron los IDs 4, 162 y 187.
+
+## Ruta de voz completa
+
+La matriz C llama a `plan_order` y fabrica ella misma la propuesta y los pasos del piloto. No
+recorre `resolve_turn`, el agente de voz ni la publicación, así que su porcentaje no equivale al
+del teléfono. `voice_route.py` envía cada orden a `/chat/completions` con el modelo real y exige
+la acción publicada, la confirmación y el valor guardado en la base desechable:
+
+```powershell
+& $py -m evals.vita.autopilot.voice_route --repeat 3 --limit 2 --out ../../.ai/operations/vita-ruta
+```
+
+`voice_route.jsonl` fija las órdenes ES y EN: navegación, agua, peso, comidas con gramos literales
+o estimados, rechazo, respuesta ambigua, cuenta sin inscripción, SOS y consultas de dosis. Cada
+serie de tres alterna confirmación hablada, con toque y hablada. `--max-tokens 180` reproduce el
+corte que impidió registrar el desayuno. `rows.jsonl` guarda las respuestas sintéticas: no lo
+publiques.
+
+Límites: el historial, el recibo de turnos y el transporte del piloto son dobles. La fixture no
+incluye una sesión de Motor, por lo que los casos de ejercicio no son concluyentes en local.
