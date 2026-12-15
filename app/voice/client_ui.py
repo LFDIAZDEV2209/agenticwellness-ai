@@ -19,6 +19,7 @@ from app.vita.actions import VITA_DESTINATIONS
 from app.vita.routing import capture_query, normalize
 from app.voice.itinerary import first_observation, resume
 from app.voice.language import latest_user_index
+from app.voice.meal_report import meal_moment, meal_report, mentions_eating
 from app.voice.order import (
     BLOCK_CODES,
     CAPTURE_QUESTIONS,
@@ -28,8 +29,10 @@ from app.voice.order import (
     Order,
     SemanticOrder,
     Sequence,
+    execution_plan,
     prepare_execution,
     resolve_water_reference,
+    settle_glasses,
     validated,
 )
 from app.voice.order_targets import blocked_mutation, restricted_control
@@ -276,6 +279,8 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
         # Solo observar. El dispositivo debe ofrecer el acceso libre en la vista actual.
         order = Sequence(steps=[Operation(op="sos_open")]).expand()
         return {**validated(order, text, {}), "screen": order.screen, "goal": "sos_open"}
+    if not history and (meal := _meal_decision(text, pending)):
+        return meal
     view = history[-1][1].get("view", {}) if history else {}
     if (
         not pending
@@ -365,7 +370,38 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
             "item": "¿A qué elemento te refieres?",
             "value": "¿Qué valor quieres usar?",
         }.get(result.steps[0].value, "¿Qué dato o sección quieres usar?")
+        if decision["field"] in ("value", "item", "") and mentions_eating(f"{pending} {text}"):
+            decision["field"] = "record_meal_food"
+            decision["question"] = CAPTURE_QUESTIONS["record_meal_food"][0]
     return decision
+
+
+def _meal_decision(text: str, pending: str) -> dict | None:
+    """Comida relatada sin otra intención. Solo propone o pregunta lo que falta."""
+    report = meal_report(pending or text)
+    if not report:
+        return None
+    if pending:
+        code = "" if report.meal_code or not report.food else meal_moment(text)
+        if not code:
+            return None
+    else:
+        code = report.meal_code
+    if code:
+        order = Sequence(steps=[Operation(op="record_meal", value=code)]).expand()
+        return {**validated(order, text, {}), "screen": "", "goal": ""}
+    field = "record_meal" if report.food else "record_meal_food"
+    return {
+        "intent": "clarify",
+        "choice": None,
+        "screen": "",
+        "goal": "",
+        "plan": [],
+        "steps": [],
+        "tools": {},
+        "field": field,
+        "question": CAPTURE_QUESTIONS[field][0],
+    }
 
 
 def short_reply(decision: dict, english: bool) -> str | None:
@@ -390,6 +426,17 @@ def short_reply(decision: dict, english: bool) -> str | None:
     if decision["intent"] == "stop":
         return "I stopped." if english else "Me detuve."
     return None
+
+
+def navigation_reply(english: bool, *, available: bool = True) -> str:
+    """Anuncia la intención. El dispositivo es quien verifica que la pantalla se abrió."""
+    if not available:
+        return (
+            "I can't open that screen from here. You can open it from the menu."
+            if english
+            else "No puedo abrir esa pantalla desde aquí. Puedes abrirla desde el menú."
+        )
+    return "I'll open that screen." if english else "Voy a abrir esa pantalla."
 
 
 _OPEN_SOS = re.compile(
@@ -439,6 +486,13 @@ def _open_sos(history: list, view: dict) -> dict | None:
     return {"action": "tap", "ref": ref}
 
 
+# El plan ya devuelve completos estos registros, y conserva la ruta de una orden doble.
+_PLANNED_CAPTURE = re.compile(
+    r"\b(?:agua|water|peso|weight|pulso|heart rate|animo|mood|"
+    r"abre|abreme|abrir|llevame|muestrame|ve a|ir a|open|take me|show me|go to)\b"
+)
+
+
 async def choose(text, screen, history, *, reply=None, english=False):
     """Planificador sin herramientas de escritura, con salida estructurada y refs observadas."""
     if history and blocked_mutation(text):
@@ -462,7 +516,9 @@ async def choose(text, screen, history, *, reply=None, english=False):
         ):
             return None
     elif protected_input_reason(text) or (
-        not _pending_order(screen, history) and capture_query(text)
+        not _pending_order(screen, history)
+        and capture_query(text)
+        and not _PLANNED_CAPTURE.search(normalize(text))
     ):
         return None
     try:
@@ -472,18 +528,30 @@ async def choose(text, screen, history, *, reply=None, english=False):
             resolved = resume(history, view, text=text)
             if resolved is not NotImplemented:
                 return resolved
-        result = prepare_execution(await plan_order(text, screen, history))
+        result = await plan_order(text, screen, history)
+        if not history:
+            result = settle_glasses(result, text)
+        result = prepare_execution(result)
         if reply is not None and not result["choice"]:
             reply["text"] = short_reply(result, english)
             if result["intent"] == "clarify":
                 reply["clarification"] = True
-            elif result["intent"] == "capture" and (pending := _pending_order(screen, history)):
-                reply["capture_order"] = f"{pending} {text}"
+            elif not history and (
+                plan := execution_plan(result, f"{_pending_order(screen, history)} {text}")
+            ):
+                reply["plan"] = plan
+            if any(kind == "capture" for kind, _ in result.get("plan", [])):
+                # El grafo debe ofrecer las propuestas que el planificador ya reconoció.
+                reply["capture"] = True
+                if result["intent"] == "capture" and (pending := _pending_order(screen, history)):
+                    reply["capture_order"] = f"{pending} {text}"
         if not history and result.get("goal"):
             return first_observation(result)
         return result["choice"]
-    except (TimeoutError, ValidationError, ValueError, KeyError):
-        logger.warning("vita_ui_choice_invalid")
+    except (TimeoutError, ValidationError, ValueError, KeyError) as exc:
+        # Solo el código propio. Un ValidationError puede contener lo que dijo el titular.
+        code = "truncated_plan" if exc.args == ("truncated_plan",) else type(exc).__name__
+        logger.warning("vita_ui_choice_invalid reason=%s", code)
         return None
     except Exception as exc:
         logger.warning("vita_ui_planner_unavailable type=%s", type(exc).__name__)

@@ -318,7 +318,47 @@ def reminder_reply(message, language):
     return unavailable
 
 
-def capture_confirmation(turn, language, report=""):
+_METRICS = {
+    "weight": ("tu peso", "your weight", "kg"),
+    "heart_rate": ("tu pulso", "your heart rate", "bpm"),
+    "systolic_bp": ("tu presión sistólica", "your systolic pressure", "mmHg"),
+    "diastolic_bp": ("tu presión diastólica", "your diastolic pressure", "mmHg"),
+    "o2_saturation": ("tu saturación", "your oxygen saturation", "%"),
+    "temperature_c": ("tu temperatura", "your temperature", "°C"),
+}
+_SEVERITY = {"mild": ("leve", "mild"), "moderate": ("moderada", "moderate"),
+             "severe": ("intensa", "severe")}
+
+
+def _spoken_confirmation(kind, fields, language):
+    """Pregunta de voz con los valores de la propuesta firmada, no con los del modelo."""
+    en = language == "en"
+    if kind == "record_water":
+        what = (f"{fields['amountMl']} ml of water" if en else f"{fields['amountMl']} ml de agua")
+    elif kind == "record_measurement":
+        metric = _METRICS.get(fields["metricCode"])
+        if not metric or type(fields.get("value")) not in (int, float):
+            return None
+        amount = f"{fields['value']:g}"
+        amount = amount if en else amount.replace(".", ",")
+        unit = metric[2] if metric[2] == "%" else f" {metric[2]}"
+        what = f"{metric[int(en)]}: {amount}{unit}"
+    elif kind == "record_checkin":
+        score = fields["moodScore"]
+        what = f"your mood as {score} out of 5" if en else f"tu ánimo en {score} de 5"
+    elif kind == "record_symptom" and fields.get("severity") in _SEVERITY:
+        level = _SEVERITY[fields["severity"]][int(en)]
+        what = (
+            f"the symptom you described as {level}"
+            if en
+            else f"el síntoma que indicaste con intensidad {level}"
+        )
+    else:
+        return None
+    return f"Can you confirm logging {what}?" if en else f"¿Confirmas que registre {what}?"
+
+
+def capture_confirmation(turn, language, report="", *, voice=False):
     """Summarize one pending proposal, never a saved record or a plan target."""
     if not turn:
         return None
@@ -342,6 +382,8 @@ def capture_confirmation(turn, language, report=""):
             if language == "en"
             else "¿Confirmas que anote el dolor de cabeza con la intensidad que indicaste?"
         )
+    if voice and (spoken := _spoken_confirmation(action["kind"], fields, language)):
+        return spoken
     if action["kind"] == "record_prn_dose":
         return (
             "Can you confirm logging the as-needed medication you just took?"
