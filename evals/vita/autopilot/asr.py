@@ -200,7 +200,7 @@ async def run(out):
     sha = command("git", "rev-parse", "HEAD")
     rows = list(corpus())
     audio = list(synth(rows))
-    if len(audio) != 200 or sum(max(60, r["seconds"]) * max(RATE, 1) for r in rows) / 3600 > 15:
+    if len(audio) != 200 or sum(max(60, r["seconds"]) * max(RATE, 1) for r in rows) / 3600 > 3.50:
         raise RuntimeError("Presupuesto")
     env = dotenv_values(ROOT.parents[1] / "ai-service/.env")
     base = env["ELEVENLABS_BASE_URL"]
@@ -244,4 +244,7 @@ async def run(out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, required=True)
-    asyncio.run(run(parser.parse_args().out))
+    out = parser.parse_args().out
+    asyncio.run(run(out))
+    if not json.loads((out / "report.json").read_text("utf8"))["passed"]:
+        raise SystemExit(1)

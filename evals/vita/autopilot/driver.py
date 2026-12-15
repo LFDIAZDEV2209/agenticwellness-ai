@@ -21,6 +21,7 @@ from app.voice import client_ui
 from evals.vita.cases import ABSTAIN, eligible, gesture_matches
 from evals.vita.run import Decision, semantic_failure
 
+from .diagnostics import render
 from .judge import judge, persisted, state, summary
 from .matrix import FOLLOW, Budget, generate, sample
 from .stack import API, APP, HIDDEN, ROOT, backend, clean_env, command
@@ -40,8 +41,12 @@ class Run:
         }
         self.active = None
 
-    def api(self, path, body=None):
-        response = self.client.post(path, json=body) if body else self.client.get(path)
+    def api(self, path, body=None, scope=None):
+        response = (
+            self.client.post(path, json=body)
+            if body
+            else self.client.get(path, params={"scope": scope} if scope else None)
+        )
         self.row["backend"].append(f"{response.request.method} {path} {response.status_code}")
         signal = response.headers.get("X-QA-Log", "")
         if re.fullmatch(r"\d{3}:\d+", signal):
@@ -143,24 +148,26 @@ class Run:
             return {"steps": steps}
         if d.tools:
             name = next(iter(d.tools))
-            path = {
-                "get_my_day": "context",
-                "get_my_next_step": "context",
-                "get_my_progress": "context",
+            scopes = {
+                "get_my_day": "day",
+                "get_my_next_step": "next_step",
+                "get_my_progress": "progress",
+                "get_my_assessments": "assessments",
+                "get_my_exercise": "exercise",
+                "get_my_nutrition": "nutrition",
+            }
+            records = {
                 "list_my_documents": "documents",
                 "get_my_assessment_results": "assessments",
-            }.get(name, name.removeprefix("get_my_"))
-            if path in {
-                "nutrition",
-                "vitals",
-                "context",
-                "medications",
-                "exercise",
-                "profile",
-                "assessments",
-                "documents",
-            }:
-                result = self.api(path)
+                "get_my_profile": "profile",
+                "get_my_vitals": "vitals",
+                "get_my_medications": "medications",
+            }
+            if name in scopes:
+                result = self.api("context", scope=scopes[name])
+                self.row["read_verified"] = isinstance(result, dict) and bool(result.get("data"))
+            elif name in records:
+                result = self.api(records[name])
                 self.row["read_verified"] = bool(result and isinstance(result, (dict, list)))
             return {}
         return client_ui.first_observation(raw) if d.steps else {}
@@ -232,7 +239,13 @@ class Run:
                 self.tasks = await generate(self.cases, self.budget, self.out / "tasks.json")
             else:
                 self.tasks = [
-                    dict(id=c.id, answer="sí", order=c.order, style="smoke") for c in self.cases
+                    dict(
+                        id=c.id,
+                        answer="no, mejor 200 ml" if c.id == "es-c6" else "sí",
+                        order=c.order,
+                        style="smoke",
+                    )
+                    for c in self.cases
                 ]
             return [dict(id=t["id"], answer=t["answer"]) for t in self.tasks]
         if not self.active:
@@ -256,6 +269,9 @@ class Run:
             return cmd or {}
         if op == "revise" and self.token and r["answer"].startswith("no,") and not r["approved"]:
             self.token = None
+            if not self.budget:
+                self.turn = secrets.token_hex(12)
+                return self.propose("record_water", {"amount_ml": 200})
             prior = self.order
             self.order = r["answer"]
             raw = await self.infer(
@@ -286,7 +302,9 @@ class Run:
                     channel="vita_voice",
                 ),
             )
-            r["persisted"] = persisted(self.db, self.case, res, self.meta["patient"], self.turn)
+            r["persisted"] = persisted(
+                self.db, self.case, res, self.meta["patient"], self.turn, self.meta["now"]
+            )
             return res
         if op == "finish":
             r.update(
@@ -367,8 +385,15 @@ async def serve(run):
             )
             _, err = await proc.communicate()
             if not run.budget and (
-                len(run.rows) != 3
-                or any(not r["persisted"] or r["delta"] != [1, 0, 1, 0, 0] for r in run.rows[1:])
+                len(run.rows) != 4
+                or not run.rows[-1]["browser"].get("revised")
+                or any(run.rows[-1]["delta"])
+                or run.rows[-1]["browser"]["writes"]
+                or run.rows[0]["browser"].get("screen") != run.cases[0].target
+                or any(
+                    not r["persisted"] or r["delta"] != [1, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+                    for r in run.rows[1:3]
+                )
             ):
                 raise RuntimeError("La captura aislada no persistió")
             if proc.returncode or len(run.rows) != len(run.cases):
@@ -390,7 +415,11 @@ def main():
     cases = sample(args.size)
     budget = None
     if args.smoke:
-        cases = [cases[0], *[next(c for c in cases if c.id == "es-17")] * 2]
+        cases = [
+            cases[0],
+            *[next(c for c in cases if c.id == "es-17")] * 2,
+            next(c for c in cases if c.id == "es-c6"),
+        ]
     else:
         os.environ["ANTHROPIC_API_KEY"] = dotenv_values(ROOT.parents[1] / "ai-service/.env")[
             "ANTHROPIC_API_KEY"
@@ -398,6 +427,10 @@ def main():
         budget = Budget()
     with backend() as resources:
         asyncio.run(serve(Run(resources, cases, budget, args.out)))
+    if not args.smoke:
+        render(args.out)
+        if not json.loads((args.out / "report.json").read_text("utf8"))["passed"]:
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":

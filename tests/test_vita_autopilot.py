@@ -76,3 +76,73 @@ def test_gate():
     ]
     assert not summary([row] * 99, usage, 100, {})["passed"]
     assert not summary([row], dict(calls=1, receipts=0), 1, {})["passed"]
+
+
+def test_diagnostics_distinguish_common_noise():
+    from evals.vita.autopilot.diagnostics import diagnose
+
+    row = dict(
+        id="a",
+        cluster="ok",
+        screen="home",
+        op="navigate",
+        style="corpus",
+        backend=[],
+        trace=[],
+        browser=dict(console=["console_red"], network=[]),
+    )
+    bad = dict(row, id="b", cluster="api", backend=["kestrel_400"], server_ms=[27])
+    md = diagnose([row, bad])
+    assert "kestrel_400 x1 (0)" in md and "console_red x1 (1)" in md
+    assert "27 / 27 ms" in md
+
+
+def test_receipt_without_entity_is_not_a_write():
+    from unittest.mock import Mock
+
+    from evals.vita.autopilot.judge import persisted
+
+    c = next(c for c in sample(100) if c.id == "es-17")
+    db = Mock()
+    db.execute.return_value.fetchone.side_effect = [
+        ("record_water", "a"),
+        None,
+        ("record_water", "a"),
+        (200,),
+        ("record_water", "a"),
+        (250,),
+    ]
+    args = (db, c, dict(entityId="a", receiptId="b"), "patient", "turn", "2026-01-01")
+    assert not persisted(*args)
+    assert not persisted(*args)
+    assert persisted(*args)
+
+
+@pytest.mark.asyncio
+async def test_confirm_requires_explicit_phrase_and_is_single_use():
+    from unittest.mock import Mock
+
+    from fastapi import HTTPException
+
+    from evals.vita.autopilot.driver import Run
+
+    run = Run.__new__(Run)
+    run.active = "es-17"
+    run.case = next(c for c in sample(100) if c.id == run.active)
+    run.row = dict(approved=False, answer="sí")
+    run.token = "synthetic"
+    run.turn = "turn"
+    run.meta = dict(patient="patient", now="2026-01-01")
+    run.db = Mock()
+    run.api = Mock(return_value={})
+    data = dict(id=run.active)
+    for text in ("no", "yes", "no, mejor 200 ml", "stop"):
+        assert not await run.handle("decision", dict(data, phrase=text))
+        with pytest.raises(HTTPException):
+            await run.handle("confirm", data)
+    run.api.assert_not_called()
+    assert await run.handle("decision", dict(data, phrase="sí"))
+    await run.handle("confirm", data)
+    with pytest.raises(HTTPException):
+        await run.handle("confirm", data)
+    run.api.assert_called_once()

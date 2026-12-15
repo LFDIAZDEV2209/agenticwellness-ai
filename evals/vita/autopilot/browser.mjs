@@ -51,7 +51,7 @@
         await openVitaHome(page,origin);
         await page.waitForFunction(()=>window.qaPilot?.loop);
         await expect.poll(()=>revision,{timeout:4000}).toBeGreaterThan(0);
-        
+
         await page.evaluate(id=>window.qaPilot.loop.begin(id),task.id);
         const screen=()=>page.evaluate(()=>document.querySelector("[data-vita-screen]")?.dataset.vitaScreen);
         await page.waitForFunction(()=>document.querySelector("[data-vita-screen]")?.dataset.vitaScreen);
@@ -73,15 +73,20 @@
               if(permit) await card.getByRole("button",{name:"Confirmar",exact:true}).click({timeout:2600});
               else if(task.answer.startsWith("no,")){
                 const replacement=await requestQA("revise",{id:task.id});
-                await page.evaluate(()=>window.qaPilot.stop());
+                metrics.correction="edit";
+                await card.getByRole("button",{name:"Editar",exact:true}).click({timeout:2600});
+                metrics.correction="cancel_original";
                 await expect.poll(()=>cancelled).toBeTruthy();
                 if(replacement.proposalId && replacement.proposalId!==proposal){
-                  await page.evaluate(()=>window.qaPilot.loop.begin(crypto.randomUUID()));
+                  proposal=replacement.proposalId;
                   ready=0;cancelled=false;
+                  metrics.correction="replacement";
                   frame=[replacement];
                   await expect.poll(()=>ready,{timeout:8500}).toBeGreaterThan(0);
-                  await expect(card).toBeVisible();
-                  metrics.revised=await card.innerText().then(s=>/\b200\b/.test(s));
+                  metrics.correction="value";
+                  await expect(card.locator("dd").filter({hasText:/^200$/})).toBeVisible({timeout:2400});
+                  metrics.revised=true;
+                  metrics.correction="cancel_replacement";
                   await page.evaluate(()=>window.qaPilot.stop());
                 }
               } else await page.evaluate(()=>window.qaPilot.stop());

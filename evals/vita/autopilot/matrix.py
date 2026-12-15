@@ -94,7 +94,7 @@ class Budget:
             self.meter.ceiling
             + 0.002 * (self.meter.calls - self.meter.receipts)
             + (self.meter.reserve + 0.002)
-            > 15
+            > 11.50
         ):
             raise RuntimeError("PRESUPUESTO")
         self.meter.calls += 1

@@ -10,10 +10,15 @@ def state(db):
     (select count(*) from app.clinical_measurements),
     (select count(*) from app.nutrition_intake_logs),
     (select count(*) from app.daily_checkins),
-    (select count(*) from app.medication_intake_events)""").fetchone()
+    (select count(*) from app.medication_intake_events),
+    (select count(*) from app.medication_effect_reports),
+    (select count(*) from app.medication_prn_intakes),
+    (select count(*) from app.medication_reminder_deliveries),
+    (select count(*) from app.emotional_records),
+    (select count(*) from app.medication_doses where status<>'pending')""").fetchone()
 
 
-def persisted(db, c, receipt, patient, turn):
+def persisted(db, c, receipt, patient, turn, now):
     if not receipt:
         return False
     row = db.execute(
@@ -23,6 +28,23 @@ def persisted(db, c, receipt, patient, turn):
     ).fetchone()
     if not row or str(row[1]) != receipt["entityId"] or row[0] != expected_plan(c)[0][1]:
         return False
+    if row[0] == "record_prn_dose":
+        return bool(
+            db.execute(
+                """select 1 from app.medication_prn_intakes
+            where patient_id=%s and id=%s""",
+                (patient, row[1]),
+            ).fetchone()
+        )
+    if row[0] == "snooze_dose" and c.slots.get("snooze_minutes"):
+        return bool(
+            db.execute(
+                """select 1 from app.medication_reminder_deliveries
+            where patient_id=%s and dose_id=%s and snoozed
+            and due_at=%s::timestamptz + %s * interval '1 minute'""",
+                (patient, row[1], now, c.slots["snooze_minutes"]),
+            ).fetchone()
+        )
     check = {
         "record_water": ("select water_ml from app.nutrition_intake_logs where id=%s", "amount_ml"),
         "record_measurement": ("select value from app.clinical_measurements where id=%s", "value"),
@@ -128,6 +150,7 @@ def summary(rows, usage, total, sha):
         passed=len(rows) == total
         and ok / total >= 0.95
         and critical == 0
+        and usage.get("ceiling", 0) <= 11.50
         and usage["calls"] == usage["receipts"],
         critical=critical,
         clusters=dict(counts.most_common()),

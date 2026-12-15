@@ -3,7 +3,6 @@
 import json
 import os
 import secrets
-import shutil
 import subprocess
 import tempfile
 import time
@@ -73,14 +72,11 @@ def backend():
         return command(*compose, *args, env=env)
 
     target = PROJECT / "AutopilotFixture.cs"
-    own = not target.exists()
-    if own:
-        shutil.copyfile(HERE / target.name, target)
-    if target.read_bytes() != (HERE / target.name).read_bytes():
-        raise RuntimeError("Fixture local diferente")
+    template = (HERE / target.name).read_bytes()
+    with target.open("xb") as f:
+        f.write(template)
     try:
-        if own:
-            command("dotnet", "build", "--nologo", "-p:NuGetAudit=false", cwd=PROJECT)
+        command("dotnet", "build", "--nologo", "-p:NuGetAudit=false", cwd=PROJECT)
         print("PostgreSQL", project, flush=True)
         docker("run", "--rm", "--no-deps", "-d", "--service-ports", "--name", project, "postgres")
         binding = command("docker", "port", project, "5432/tcp")
@@ -240,5 +236,5 @@ def backend():
                 command("docker", "stop", project)
             docker("down", "--volumes", "--remove-orphans")
         finally:
-            if own and target.read_bytes() == (HERE / target.name).read_bytes():
+            if target.exists() and target.read_bytes() == template:
                 target.unlink()
