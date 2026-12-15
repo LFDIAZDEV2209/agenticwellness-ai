@@ -16,6 +16,7 @@ import os
 import re
 import secrets
 import time
+import uuid
 from collections import Counter
 from contextlib import asynccontextmanager, nullcontext
 from contextvars import ContextVar
@@ -72,7 +73,13 @@ def device_messages(kind, spoken, call, step):
     elif kind == "largo":
         content = json.dumps({**OBSERVED, "detail": "x" * 9000})
     elif kind == "falso":
-        calls = [{**call, "id": "call_ui_" + "0" * 32}]
+        # El id no decide nada: lo falso es un paso que el servidor no emitió.
+        function = {**call["function"], "arguments": '{"action":"tap","ref":"falso"}'}
+        calls = [{**call, "function": function}]
+    elif kind == "id_ajeno":
+        # Visto en dev el 15-12-2026: acuse aparte y un id del proveedor de 39 caracteres.
+        ack, spoken = [{"role": "assistant", "content": spoken or "…"}], None
+        calls = [{**call, "id": "qa_" + str(uuid.uuid4())}]
     elif kind == "duplicado":
         calls = [call, call]
     return [

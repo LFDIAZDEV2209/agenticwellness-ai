@@ -932,3 +932,37 @@ def test_counter_migration_upgrade_and_non_destructive_rollback():
             sql.execute(text("DELETE FROM ai.vita_voice_sessions WHERE id='fixture'"))
         command.downgrade(cfg, "e7041890ceaa")
         engine.dispose()
+
+
+async def test_pending_screen_step_is_exact_and_single_use(rig):
+    """El retorno consume el paso emitido por el servidor; nada más puede abrirlo."""
+    owner = await binding(rig)
+    _, said, empty = identity("Baja un poco")
+    step, other = "call_ui_" + "a" * 32, "call_ui_" + "b" * 32
+
+    async def back(signature, ordinal=1, prefix=said, previous=empty):
+        return await store.voice_store.admit_turn(
+            owner, ordinal, 1, prefix, previous, phase="control", returning=signature
+        )
+
+    with pytest.raises(VoiceContextError, match="ui_step_not_pending"):
+        await back(step)
+    first = await store.voice_store.admit_turn(owner, 1, 1, said, empty, phase="control")
+    with pytest.raises(VoiceContextError, match="ui_step_not_pending"):
+        await back(step)
+    await store.voice_store.expect_step(first, step)
+    with pytest.raises(VoiceContextError, match="invalid_ui_binding"):
+        await back(other)
+    # Dos retornos simultáneos: solo uno avanza.
+    results = await asyncio.gather(back(step), back(step), return_exceptions=True)
+    assert sorted(str(r) if isinstance(r, Exception) else r.action for r in results) == [
+        "control", "ui_step_not_pending",
+    ]
+    # Una orden nueva deja sin efecto el paso anterior y al turno que lo emitió.
+    await store.voice_store.expect_step(first, step)
+    _, after, previous = identity("Baja un poco", "Otra orden")
+    await store.voice_store.admit_turn(owner, 2, 2, after, previous, phase="control")
+    with pytest.raises(VoiceContextError, match="ui_step_not_pending"):
+        await back(step)
+    with pytest.raises(VoiceContextError, match="obsolete"):
+        await store.voice_store.expect_step(first, step)
