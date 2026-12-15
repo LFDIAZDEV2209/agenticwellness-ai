@@ -66,9 +66,47 @@ def _log_failure(phase: str, exc: Exception) -> None:
     )
 
 
+MAX_MESSAGE_CHARS = 8000
+MAX_HISTORY_CHARS = 64_000
+
+
+def fit_history(messages: list) -> list:
+    """Ajusta el historial del proveedor en lugar de rechazarlo: un 422 cuelga la llamada.
+
+    Las intervenciones del titular nunca cambian: su número y su contenido identifican el turno.
+    De Vita solo importa si habló y qué herramienta pidió, así que basta el inicio de su texto; de
+    las herramientas, los resultados del turno vigente. Un resultado que no es texto o no cabe se
+    vacía, nunca se corta: medio resultado no prueba nada y cuenta como paso interrumpido.
+    """
+    last = max(
+        (i for i, m in enumerate(messages) if isinstance(m, dict) and m.get("role") == "user"),
+        default=-1,
+    )
+    fitted = []
+    room = MAX_HISTORY_CHARS - MAX_MESSAGE_CHARS * 2
+    for index, message in enumerate(messages):
+        if isinstance(message, dict) and message.get("role") in ("tool", "assistant"):
+            content = message.get("content")
+            if isinstance(content, list) and all(
+                isinstance(part, dict) and isinstance(part.get("text"), str) for part in content
+            ):
+                content = "".join(part["text"] for part in content)
+            if not isinstance(content, str):
+                content = None if content is None else ""
+            elif message["role"] == "assistant":
+                content = content.strip()[:200]
+            elif index < last or len(content) > min(MAX_MESSAGE_CHARS, room):
+                content = ""
+            else:
+                room -= len(content)
+            message = {**message, "content": content}
+        fitted.append(message)
+    return fitted
+
+
 class ProviderMessage(BaseModel):
     role: Literal["system", "developer", "user", "assistant", "tool"]
-    content: str | None = Field(default=None, max_length=8000)
+    content: str | None = Field(default=None, max_length=MAX_MESSAGE_CHARS)
     tool_calls: list[dict] = Field(default_factory=list, max_length=4)
     tool_call_id: str | None = Field(default=None, max_length=200)
 
@@ -77,7 +115,8 @@ class CompletionRequest(BaseModel):
     # Campos OpenAI del proveedor se ignoran: jamás sobreescriben modelo/tools/KB/prompt.
     model_config = ConfigDict(extra="ignore")
     stream: Literal[True]
-    messages: list[ProviderMessage] = Field(min_length=1, max_length=128)
+    # El tamaño lo acota BACK (1 MiB). Este tope solo evita recorridos desmedidos.
+    messages: list[ProviderMessage] = Field(min_length=1, max_length=4096)
     tools: list[dict] = Field(default_factory=list, max_length=16)
 
     @model_validator(mode="before")
@@ -99,6 +138,8 @@ class CompletionRequest(BaseModel):
             )
         ):
             raise ValueError("identity_must_use_signed_session_headers")
+        if isinstance(value, dict) and isinstance(value.get("messages"), list):
+            return {**value, "messages": fit_history(value["messages"])}
         return value
 
     @model_validator(mode="after")
@@ -113,7 +154,8 @@ class CompletionRequest(BaseModel):
         ):
             # Con vita_ui declarada se valida dentro del turno: un 422 cuelga la llamada.
             client_ui.chain(self.messages)
-        if sum(len(m.content or "") for m in self.messages) > 64_000:
+        # Lo que ya dijo el titular crece con la llamada y no llega al modelo desde aquí.
+        if sum(len(m.content or "") for m in self.messages[index:]) > MAX_HISTORY_CHARS:
             raise ValueError("history_limit")
         return self
 

@@ -657,6 +657,101 @@ async def test_ui_return_never_drops_the_call(rig, ui_call, language, content, s
     assert rig.store.receipts[1].status == "completed"
 
 
+@pytest.mark.parametrize("language", ["es", "en"])
+@pytest.mark.parametrize(
+    "content",
+    [
+        OBSERVED[:-1] + ',"extra":"' + "x" * 8001 + '"}',
+        {"status": "observed"},
+        [{"type": "image_url", "image_url": {"url": "x"}}],
+        7,
+        None,
+    ],
+    ids=["largo", "objeto", "partes", "numero", "nulo"],
+)
+async def test_unusable_ui_result_stops_aloud_without_dropping_the_call(
+    rig, ui_call, language, content
+):
+    request, call = await ui_call(language)
+    request["messages"].extend([
+        {"role": "assistant", "content": None, "tool_calls": [call]},
+        {"role": "tool", "content": content, "tool_call_id": call["id"]},
+    ])
+    final = await post(rig, request)
+    assert final.status_code == 200
+    assert ("I stopped." if language == "en" else "Me detuve.") in final.text
+    # No se usa ni una parte de un resultado que no cabe.
+    assert vita_voice.client_ui.choose.await_args.args[2][-1][1] == {"status": "interrupted"}
+
+
+async def test_text_parts_of_a_ui_result_are_read(rig, ui_call):
+    request, call = await ui_call()
+    request["messages"].extend([
+        {"role": "assistant", "content": None, "tool_calls": [call]},
+        {"role": "tool", "content": [{"type": "text", "text": OBSERVED}],
+         "tool_call_id": call["id"]},
+    ])
+    assert (await post(rig, request)).status_code == 200
+    assert vita_voice.client_ui.choose.await_args.args[2][-1][1] == json.loads(OBSERVED)
+
+
+def _long_call(turns: int) -> list[dict]:
+    """Llamada larga: cada orden deja el acuse, el paso de pantalla, su vista y la respuesta."""
+    messages = []
+    for i in range(turns):
+        call = {"id": f"c{i}", "type": "function",
+                "function": {"name": "vita_ui", "arguments": "{}"}}
+        messages += [
+            {"role": "user", "content": f"Orden {i}"},
+            {"role": "assistant", "content": "Un momento.", "tool_calls": [call]},
+            {"role": "tool", "content": "v" * 2000, "tool_call_id": f"c{i}"},
+            {"role": "assistant", "content": "Listo. " * 300},
+        ]
+    return messages
+
+
+@pytest.mark.parametrize("turns", [33, 200])
+async def test_long_call_keeps_answering_with_the_same_turn_identity(rig, turns):
+    messages = [*_long_call(turns), {"role": "user", "content": "Hola"}]
+    assert len(messages) > 128
+    parsed = vita_voice.CompletionRequest(stream=True, messages=messages)
+    spoken = [m["content"] for m in messages if m["role"] == "user"]
+    # El ordinal y la firma salen de todo lo que dijo el titular, sin recortes.
+    assert [m.content for m in parsed.messages if m.role == "user"] == spoken
+    assert vita_voice.history_identity(parsed.messages)[0] == turns + 1
+    assert vita_voice.compose_voice_input(parsed.messages) == "Hola"
+    assert sum(len(m.content or "") for m in parsed.messages) < 64_000
+    # El turno anterior se admitió con el historial sin ajustar: la firma debe coincidir.
+    rig.store.receipts[turns] = SimpleNamespace(
+        ordinal=turns, provider_turn=turns, status="completed", response_message_id="previo",
+        prefix_hash=hashlib.sha256(
+            json.dumps(spoken[:-1], ensure_ascii=False, separators=(",", ":")).encode()
+        ).hexdigest(),
+    )
+    response = await post(
+        rig, {"stream": True, "messages": messages},
+        headers={**rig.headers, "X-Vita-Turn": str(turns + 1)},
+    )
+    assert response.status_code == 200 and "Respuesta uno" in response.text
+
+
+def test_current_turn_results_stay_within_the_total_limit():
+    tail = []
+    for i in range(16):
+        call = {"id": f"c{i}", "type": "function",
+                "function": {"name": "vita_ui", "arguments": "{}"}}
+        tail += [
+            {"role": "assistant", "content": "a" * 9000, "tool_calls": [call]},
+            {"role": "tool", "content": "v" * 8000, "tool_call_id": f"c{i}"},
+        ]
+    parsed = vita_voice.CompletionRequest(
+        stream=True, messages=[{"role": "user", "content": "Abre"}, *tail],
+        tools=[{"type": "function", "function": {"name": "vita_ui"}}],
+    )
+    contents = {m.content for m in parsed.messages if m.role == "tool"}
+    assert contents == {"v" * 8000, ""}
+
+
 @pytest.mark.parametrize(
     "language,reply", [("es", "¿Me lo repites?"), ("en", "Could you say it again?")]
 )
