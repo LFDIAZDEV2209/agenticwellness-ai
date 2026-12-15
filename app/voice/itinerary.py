@@ -1,5 +1,8 @@
 """Reanuda objetivos desde los argumentos firmados, nunca desde el texto del dispositivo."""
 
+import re
+
+from app.vita.routing import normalize
 from app.voice.order import ROUTES
 from app.voice.order_targets import TARGETS, restricted_control
 
@@ -86,7 +89,19 @@ def _seek_scroll(history: list, view: dict) -> dict | None:
     return {"action": "scroll", "ref": ref, "value": "down"}
 
 
-def resume(history: list, view: dict):
+def _language(text: str) -> str | None:
+    """El destino debe venir de la orden del usuario, nunca de la vista o del idioma hablado."""
+    words = set(re.findall(r"\w+", normalize(text)))
+    if words & {"no", "not", "never", "dont", "cancel", "cancela", "don"}:
+        return None
+    english = bool(words & {"english", "ingles"})
+    spanish = bool(words & {"spanish", "espanol", "castellano"})
+    if english == spanish:
+        return None
+    return "en" if english else "es"
+
+
+def resume(history: list, view: dict, *, text: str = ""):
     """None detiene el turno. NotImplemented solicita resolver contra la vista actual."""
     initial = history[0][0]
     if initial.get("action") != "observe" or not initial.get("value"):
@@ -105,6 +120,9 @@ def resume(history: list, view: dict):
         return None
     seek_week = goals == ["vitals_week"]
     seek_first = goals == ["protocol_detail"]
+    language = _language(text) if goals == ["language_change"] else None
+    if "language_change" in goals and not language:
+        return None
     index = 0
     for args, result in history:
         if args["action"] == "observe":
@@ -113,7 +131,11 @@ def resume(history: list, view: dict):
             continue
         if result.get("status") != "changed":
             return None
-        if (seek_week or seek_first) and args["action"] == "scroll" and args.get("value") == "down":
+        if (
+            (seek_week or seek_first or language)
+            and args["action"] == "scroll"
+            and args.get("value") == "down"
+        ):
             continue
         if args["action"] != TARGETS[goals[index]].action:
             return None
@@ -131,18 +153,28 @@ def resume(history: list, view: dict):
             if len(history) != 1 or view.get("next"):
                 return None
             return _seek_scroll(history, view)
-        if seek_week and history[-1][0].get("offset", 0) == 0 and not view.get("next"):
+        if (
+            (seek_week or language)
+            and history[-1][0].get("offset", 0) == 0
+            and not view.get("next")
+        ):
             return _seek_scroll(history, view)
         offset = view.get("next")
         if type(offset) is int and history[-1][0].get("offset", 0) < offset <= 4096:
             return {"action": "observe", "offset": offset}
         # Nunca sustituir un control oculto por una acción sugerida por terceros.
+        if language:
+            return None
         if local or not any(isinstance(n, dict) and not n.get("dataOnly") for n in view["nodes"]):
             return None
         return NotImplemented
     if len(nodes) != 1:
         return None
     node = nodes[0]
+    if language and (
+        node.get("risk") != "confirm" or node.get("value") != ("es" if language == "en" else "en")
+    ):
+        return None
     if seek_week and (node.get("role") != "tab" or node.get("risk") != "free"):
         return None
     if seek_first and (
@@ -168,6 +200,6 @@ def resume(history: list, view: dict):
     if target.action in {"type", "select"}:
         return NotImplemented
     gesture = {"action": target.action, "ref": ref}
-    if target.value:
-        gesture["value"] = target.value
+    if language or target.value:
+        gesture["value"] = language or target.value
     return gesture
