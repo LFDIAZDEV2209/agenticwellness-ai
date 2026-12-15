@@ -105,6 +105,13 @@ async def test_semantic_goal_is_not_a_device_ref(monkeypatch):
         {"action": "tap", "goal": "meal_history", "label": "Historial"}
     ]
     request.assert_awaited_once()
+    request.return_value = Sequence(steps=[Operation(op="clarify", value="screen")])
+    ambiguous = await client_ui.plan_order("Muéstrame el viernes", "", [])
+    assert ambiguous["intent"] == "clarify" and ambiguous["question"] == "¿En qué sección?"
+    assert not any(ambiguous[k] for k in ("steps", "tools", "choice", "plan", "screen"))
+    request.return_value = Sequence(steps=[Operation(op="wellness-supplements", value="")])
+    route = await client_ui.plan_order("Ve a suplementos", "", [])
+    assert route["screen"] == "wellness-supplements" and route["intent"] == "navigate"
     raw = MagicMock(response_metadata={"stop_reason": "max_tokens"})
     request.return_value = {"raw": raw, "parsed": None}
     with pytest.raises(ValueError, match="truncated_plan"):
