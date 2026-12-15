@@ -54,7 +54,9 @@ def get_chat_model(
             "max_tokens": max_tokens,
             "streaming": True,
         }
-        if temperature is not None:
+        if kwargs["model"] == "claude-haiku-5-5":
+            kwargs.update(thinking={"type": "adaptive"}, output_config={"effort": "low"})
+        elif temperature is not None:
             kwargs["temperature"] = temperature
         return PrivateChatAnthropic(**kwargs)
 
