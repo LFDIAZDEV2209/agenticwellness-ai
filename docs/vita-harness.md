@@ -66,7 +66,7 @@ En voz, `history` aporta la última muestra por día local y métrica, hasta sie
 y doce métricas. `truncated` y `daysReturned` indican el alcance devuelto.
 El adaptador emite por SSE frases completas de `answer` a medida que se confirman.
 El audio se limita a tres frases y 40 palabras si hubo resultados o herramientas, o
-50 en los demás turnos. `VITA_VOICE_MAX_TOKENS` limita cada generación a 180 tokens
+50 en los demás turnos. `VITA_VOICE_MAX_TOKENS` limita cada generación a 1024 tokens
 de salida por defecto. El SSE sigue consumiendo el grafo al alcanzar el límite.
 Para mantener el audio como prefijo del hilo, el adaptador resuelve las listas,
 los enlaces y las frases que compiten con la oferta de continuar por chat al final.

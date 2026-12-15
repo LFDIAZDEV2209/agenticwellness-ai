@@ -211,9 +211,9 @@ async def test_base_and_specialist_can_read_facts_without_erp_tool_config(
         assert "source title" in VOICE_DELIVERY_POLICY
 
 
-def test_voice_model_token_limit_defaults_to_180(monkeypatch):
+def test_voice_model_token_limit_leaves_room_for_reasoning_and_tools(monkeypatch):
     monkeypatch.delenv("VITA_VOICE_MAX_TOKENS", raising=False)
-    assert Settings(_env_file=None).vita_voice_max_tokens == 180
+    assert Settings(_env_file=None).vita_voice_max_tokens == 1024
 
 
 @pytest.mark.parametrize("failure", [RuntimeError, TimeoutError])
