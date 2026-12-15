@@ -2,12 +2,14 @@
 
 import asyncio
 import time
+from unittest.mock import AsyncMock
 
 import pytest
 
 from app.core.config import get_settings
 from app.observability import voice_capture
 from app.observability.voice_events import AiVoiceEventBatch, accepted_events
+from app.vita import pilot
 from tests.test_vita_voice import OBSERVED, post, rig, ui_call  # noqa: F401
 
 PHRASE = "me duele la cabeza desde ayer"
@@ -101,10 +103,13 @@ async def test_retorno_de_pantalla_rechazado(rig, ui_call, saved, change, code, 
     "detail,reason",
     [
         (
-            "step=0 id=own:40 prefix=changed args=action:s extra=0 match=prefix",
+            "step=0 id=own:40 hex=yes kind=- prefix=changed args=action:s extra=0 match=prefix",
             "own_changed_prefix",
         ),
-        ("step=1 id=own:40 prefix=unknown args=empty extra=2 match=args", "own_unknown_args"),
+        (
+            "step=1 id=cut:39 hex=no kind=- prefix=same args=empty extra=2 match=args",
+            "cut_same_args",
+        ),
         ("unreadable", "unreadable"),
         # Un formato nuevo del diagnóstico no pierde el fallo.
         (f"id=own:40 {PHRASE}", "unknown"),
@@ -119,6 +124,23 @@ def test_diagnostico_de_la_firma_se_reduce_a_lista_cerrada(detail, reason):
         voice_capture._current.reset(reset)
     sent = {"sessionToken": "token", "events": capture._events}
     assert stages(sent) == [("ui_return", "invalid_ui_binding", reason)]
+
+
+@pytest.mark.parametrize(
+    "answer,reason",
+    [((500, None), "upstream_error"), (TimeoutError(), "transport"), ((204, None), None)],
+)
+async def test_orden_sin_piloto_no_parece_completa(rig, saved, monkeypatch, answer, reason):  # noqa: F811
+    """Un despliegue de la API en mitad de la llamada: Vita contesta, pero no mueve la pantalla."""
+    monkeypatch.setattr(get_settings(), "vita_pilot_enabled", True)
+    monkeypatch.setattr(pilot, "_post", AsyncMock(side_effect=[answer] * 4))
+    assert (await post(rig)).status_code == 200
+    await settle()
+    found = stages(saved[0])
+    failures = [s for s in found if s[0] == "pilot_context"]
+    assert ("answer", "completed", None) in found
+    assert failures == ([("pilot_context", "unavailable", reason)] if reason else [])
+    assert saved[0]["ordinal"] == 1
 
 
 async def test_turno_obsoleto_al_admitir(rig, saved):  # noqa: F811

@@ -12,6 +12,7 @@ from langchain_core.messages import ToolMessage
 from langchain_core.tools import tool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from app.observability.voice_capture import pilot_unavailable
 from app.vita.client import VitaAccessError, _post
 
 logger = logging.getLogger(__name__)
@@ -162,6 +163,8 @@ async def pilot_exchange(
         status, value = await _post(f"pilot/{operation}", user_id, body, 1.2)
     except (TimeoutError, httpx.HTTPError, ValueError, VitaAccessError):
         logger.warning("vita_pilot_transport_unavailable")
+        if operation == "context":
+            pilot_unavailable("transport")
         return None
     if operation == "context":
         # Con sesión vigente BACK siempre responde 200, aunque la pantalla no cambie. Un 204 es
@@ -169,6 +172,8 @@ async def pilot_exchange(
         detail = value.get("detail") if isinstance(value, dict) else None
         if status == 204 or (status == 409 and detail == "VITA_PILOT_SESSION_LOST"):
             return {"lost": "absent" if status == 204 else "unreadable"}
+    if status >= 500 and operation == "context":
+        pilot_unavailable("upstream_error")
     if status != 200 or not isinstance(value, dict):
         return None
     return value

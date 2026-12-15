@@ -39,7 +39,7 @@ _CLINICAL = frozenset(
 
 
 # Del diagnóstico de `client_ui.binding_mismatch` se guardan tres datos de lista cerrada.
-_MISMATCH = re.compile(r"\bid=([a-z]+):\d+ prefix=([a-z]+) .*\bmatch=([a-z]+)\Z")
+_MISMATCH = re.compile(r"\bid=([a-z]+):\d+ .*\bprefix=([a-z]+) .*\bmatch=([a-z]+)\Z")
 
 
 class TurnCapture:
@@ -147,6 +147,12 @@ def ui_return_rejected(code: str, detail: str, ordinal: int) -> None:
         capture.mark(
             "ui_return", code, reason="_".join(found.groups()) if found else detail or None
         )
+
+
+def pilot_unavailable(reason: str) -> None:
+    """La API no pudo leer la sesión del piloto: Vita contesta sin mover la pantalla."""
+    if capture := _current.get():
+        capture.mark("pilot_context", "unavailable", reason=reason)
 
 
 def turn_closed(
