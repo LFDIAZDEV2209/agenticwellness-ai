@@ -182,6 +182,8 @@
               await effect.dispose();
             }
             metrics.actions.push({action:cmd.action,status:result.status,before,after:await screen()});
+            if(metrics.effect==="supplements" && cmd.action==="tap" && result.status==="changed")
+              await requestQA("supplements",{id:task.id,action:cmd,result});
             if(checkFirst)metrics.firstOpened=await firstStep.count()===1 &&
               await firstStep.getAttribute("aria-expanded")==="true";
             if(result.status!=="observed" && !(seeking && result.status==="changed"))break;

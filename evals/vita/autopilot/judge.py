@@ -183,6 +183,15 @@ def judge(c, r):
     if c.op == "read" and key in _FOCUS:
         if m["screen"] != c.screen or m.get("effect") != _FOCUS[key]:
             return "foco_no_verificado"
+        if (
+            _FOCUS[key] == "supplements"
+            and r.get("supplements_verified") is True
+            and "GET medications 200" in r.get("backend", [])
+            and len(steps) == 1
+            and steps[0]["action"] == "tap"
+            and not m["writes"]
+        ):
+            return "ok"
         return "lectura_no_verificada"
     expected = _EFFECTS.get((c.screen, c.op, c.target))
     if expected:

@@ -63,3 +63,14 @@ def test_focus_alone_does_not_prove_a_read(case_id, effect):
     assert judge(case, row) == "lectura_no_verificada"
     row["browser"]["effect"] = None
     assert judge(case, row) == "foco_no_verificado"
+
+
+@pytest.mark.parametrize("case_id", ["es-77", "en-77"])
+def test_supplements_require_api_and_verified_product(case_id):
+    case, row = sample(case_id, "supplements")
+    row["backend"] = ["GET medications 200"]
+    assert judge(case, row) == "lectura_no_verificada"
+    row["supplements_verified"] = True
+    assert judge(case, row) == "ok"
+    row["backend"] = ["GET medications 403"]
+    assert judge(case, row) == "lectura_no_verificada"
