@@ -216,7 +216,7 @@ Desde la raíz de la rama que se va a subir:
 & $py -m evals.vita.autopilot.voice_route --repeat 1 --limit 0.5 --out ../../.ai/operations/vita-rapida
 ```
 
-Pasa una vez cada uno de los 156 casos. Medido el 15-12-2026: 10,5 minutos y 0,15 USD. `--limit`
+Pasa una vez cada uno de los 162 casos. Medido el 15-12-2026 con 156: 10,5 minutos y 0,15 USD. `--limit`
 detiene la corrida si el gasto llega a 0,50 USD.
 La carpeta de `--out` debe ser nueva. No ejecutes dos corridas a la vez: comparten la fixture del
 backend.

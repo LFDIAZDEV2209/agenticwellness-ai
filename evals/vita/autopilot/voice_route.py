@@ -16,6 +16,7 @@ import os
 import re
 import secrets
 import time
+import uuid
 from collections import Counter
 from contextlib import asynccontextmanager, nullcontext
 from contextvars import ContextVar
@@ -75,6 +76,16 @@ def device_messages(kind, spoken, call, step):
         calls = [{**call, "id": "call_ui_" + "0" * 32}]
     elif kind == "duplicado":
         calls = [call, call]
+    elif kind in ("reescrito", "revertido"):
+        ack, spoken = [{"role": "assistant", "content": spoken or "…"}], None
+        args = {"ref": None, "value": "", "reason": "x"}
+        args |= json.loads(call["function"]["arguments"])
+        function = {**call["function"], "arguments": json.dumps(args)}
+        calls = [{**call, "function": function}]
+    elif kind == "id_ajeno":
+        # Visto en dev el 15-12-2026: acuse aparte y un id del proveedor de 39 caracteres.
+        ack, spoken = [{"role": "assistant", "content": spoken or "…"}], None
+        calls = [{**call, "id": "qa_" + str(uuid.uuid4())}]
     return [
         *ack,
         {"role": "assistant", "content": spoken or None, "tool_calls": calls},
@@ -309,7 +320,8 @@ class Call:
         )
         self.turns += 1
         self.steps, self.plans, self.values = [], [], {}
-        self.messages.append({"role": "user", "content": text})
+        order = {"role": "user", "content": text}
+        self.messages.append(order)
         spoken, error = "", None
         with (
             patch.object(self.route, "voice_store", self.store),
@@ -343,6 +355,11 @@ class Call:
                     if not self.device or error or not pending:
                         break
                     self.messages += device_messages(self.device, said, pending[0], step)
+                    if self.device in ("reescrito", "revertido"):
+                        # La transcripción del mismo turno vuelve con otra puntuación.
+                        order["content"] = text + "..."
+        if self.device == "revertido":
+            order["content"] = text
         self.messages.append({"role": "assistant", "content": spoken or "…"})
         return spoken, calls, error
 
