@@ -21,6 +21,7 @@ from app.voice.itinerary import first_observation, resume
 from app.voice.language import latest_user_index
 from app.voice.order import (
     BLOCK_CODES,
+    CAPTURE_QUESTIONS,
     RESTRICTIONS,
     SYSTEM,
     Order,
@@ -217,6 +218,7 @@ Para registrar un dato nuevo, op de captura y value con el dato en este formato:
 record_water ml totales en cifras (multiplica cantidades), record_measurement cifra,
 record_meal des/alm/mer/cen, record_checkin ánimo 1 a 5, record_medication_dose taken/skipped,
 snooze_dose minutos. Si solo solicita marcar o posponer, incluye la operación sin inventar cifra.
+record_symptom solo síntoma literal, record_prn_dose solo nombre literal del fármaco o vacío.
 Rescate pautado record_prn_dose. Un suplemento no es una prescripción.
 Ejemplos de interpretación:
 - Desayuné y luego quiero ir a entrenar → record_meal des, wellness-exercise.
@@ -329,7 +331,7 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
             and offset > history[-1][0].get("offset", 0)
         ):
             decision["choice"] = {"action": "observe", "offset": offset}
-    if decision["intent"] == "clarify":
+    if decision["intent"] == "clarify" and "question" not in decision:
         decision["field"] = (
             result.steps[0].value
             if result.steps[0].value in {"screen", "activity", "item", "value"}
@@ -349,6 +351,8 @@ def short_reply(decision: dict, english: bool) -> str | None:
     if decision["intent"] == "clarify":
         if not english:
             return decision["question"]
+        if decision["field"] in CAPTURE_QUESTIONS:
+            return CAPTURE_QUESTIONS[decision["field"]][1]
         return {
             "screen": "Which section?",
             "activity": "Which activity did you do?",
