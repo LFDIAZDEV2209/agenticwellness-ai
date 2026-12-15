@@ -242,9 +242,16 @@ async def completion(
             except ValueError as exc:
                 # El proveedor reintenta un rechazo y después cuelga. No se ejecuta nada: se pide
                 # la orden otra vez.
+                detail = ""
+                if str(exc) == "invalid_ui_binding":
+                    issued = None
+                    with suppress(Exception):
+                        # Solo diagnóstico: un fallo de lectura no puede cambiar la respuesta.
+                        issued = await voice_store.issued_prefix(record.id, ordinal)
+                    detail = client_ui.binding_mismatch(payload.messages, ui_binding, issued)
                 logger.warning(
-                    "vita_ui_return_invalid code=%s shape=%s",
-                    str(exc), client_ui.chain_shape(payload.messages),
+                    "vita_ui_return_invalid code=%s shape=%s %s",
+                    str(exc), client_ui.chain_shape(payload.messages), detail,
                 )
                 return _spoken_retry(
                     f"voice:{record.id}:{ordinal}:retry",

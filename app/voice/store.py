@@ -349,6 +349,15 @@ class VoiceStore:
                 raise VoiceContextError("voice_session_inactive")
             return record
 
+    async def issued_prefix(self, session_id: str, ordinal: int) -> str | None:
+        """Firma del historial con la que se admitió el turno. Solo diagnóstico."""
+        async with async_session() as session:
+            return await session.scalar(
+                select(VitaVoiceTurn.prefix_hash).where(
+                    VitaVoiceTurn.session_id == session_id, VitaVoiceTurn.ordinal == ordinal
+                )
+            )
+
     async def get_owned(self, session_id: str, user_id: str, thread_id: str) -> VitaVoiceSession:
         async with async_session() as session:
             record = await session.get(VitaVoiceSession, session_id)

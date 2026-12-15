@@ -79,6 +79,9 @@ class SimulatedStore:
             raise VoiceContextError("voice_session_inactive")
         return self.record
 
+    async def issued_prefix(self, sid, ordinal):
+        return self.receipts[ordinal].prefix_hash if ordinal in self.receipts else None
+
     async def _binding(self, binding):
         record = await self.get(binding.session_id)
         if (binding.user_id, binding.thread_id, binding.conversation_id) != (
@@ -671,6 +674,47 @@ async def test_invalid_ui_return_asks_again_and_logs_only_its_shape(
     assert response.text.rstrip().endswith("data: [DONE]")
     assert "code=invalid_ui_pair shape=at2-tti" in caplog.text
     assert "dato privado" not in caplog.text and call["id"] not in caplog.text
+    rig.resolver.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "change,expected",
+    [
+        ("id", "step=0 id=foreign:30 prefix=same args=action:s extra=0 match=none"),
+        ("nulls", "step=0 id=own:40 prefix=same args=action:s-ref:N-value:s extra=0 match=args"),
+        ("extra", "step=0 id=own:40 prefix=same args=action:s extra=1 match=args"),
+        ("tampered", "step=0 id=own:40 prefix=same args=action:s-ref:s extra=0 match=none"),
+        ("prefix", "step=0 id=own:40 prefix=changed args=action:s extra=0 match=prefix"),
+    ],
+)
+async def test_binding_mismatch_is_explained_without_content(
+    rig, ui_call, caplog, change, expected
+):
+    """La forma real de ElevenLabs: acuse aparte, llamada sin texto y resultado."""
+    request, call = await ui_call()
+    args = json.loads(call["function"]["arguments"])
+    if change == "id":
+        call["id"] = "toolu_" + "S" * 24
+    elif change == "nulls":
+        args |= {"ref": None, "value": ""}
+    elif change == "extra":
+        args["secreto"] = "dato privado"
+    elif change == "tampered":
+        args["ref"] = "dato privado"
+    else:
+        request["messages"][0]["content"] = "Abre Historial, dato privado"
+    call["function"]["arguments"] = json.dumps(args)
+    request["messages"].extend([
+        {"role": "assistant", "content": "Un momento."},
+        {"role": "assistant", "content": None, "tool_calls": [call]},
+        {"role": "tool", "content": OBSERVED, "tool_call_id": call["id"]},
+    ])
+    with caplog.at_level("WARNING"):
+        response = await post(rig, request)
+    assert response.status_code == 200 and "¿Me lo repites?" in response.text
+    assert f"code=invalid_ui_binding shape=at-a1-tti {expected}" in caplog.text
+    for private in ("dato privado", "secreto", call["id"]):
+        assert private not in caplog.text
     rig.resolver.assert_not_awaited()
 
 

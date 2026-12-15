@@ -107,6 +107,41 @@ def chain_shape(messages) -> str:
     return "-".join(codes)
 
 
+def binding_mismatch(messages, binding, issued_prefix: str | None) -> str:
+    """Qué parte de la firma no casa, en códigos. Nunca valores, refs ni identificadores.
+
+    id: own (formato nuestro) o foreign, con su longitud. prefix: same, changed o unknown respecto
+    al turno admitido. args: claves del contrato con la inicial de su tipo, y cuántas son ajenas.
+    match: cambio que por sí solo explica el rechazo.
+    """
+    secret, session, prefix = binding
+    calls = [m.tool_calls[0] for m in messages[latest_user_index(messages) + 1 :] if m.tool_calls]
+    for step, call in enumerate(calls):
+        with suppress(ValueError, TypeError, KeyError, RecursionError):
+            given = str(call["id"])
+            args = json.loads(call["function"]["arguments"])
+            if not isinstance(args, dict) or given == identity(secret, session, prefix, step, args):
+                continue
+            own = re.fullmatch(r"call_ui_[0-9a-f]{32}", given)
+            known = [k for k in ("action", "offset", "ref", "value") if k in args]
+            compact = {k: args[k] for k in known if args[k] not in (None, "")}
+            origins = {"prefix": (issued_prefix or prefix, args), "args": (prefix, compact),
+                       "both": (issued_prefix or prefix, compact)}
+            match = next(
+                (name for name, (source, sent) in origins.items()
+                 if given == identity(secret, session, source, step, sent)),
+                "none",
+            )
+            turn = ("unknown" if issued_prefix is None
+                    else "same" if issued_prefix == prefix else "changed")
+            shape = "-".join(f"{k}:{type(args[k]).__name__[0]}" for k in known) or "empty"
+            return (
+                f"step={step} id={'own' if own else 'foreign'}:{len(given)} prefix={turn} "
+                f"args={shape} extra={len(args) - len(known)} match={match}"
+            )
+    return "unreadable"
+
+
 def chain(messages, binding=None):
     """El texto de la herramienta se trata como datos. Nunca forma parte del mensaje del titular."""
     # El proveedor puede devolver el acuse hablado («Un momento.») como mensaje aparte. No ordena
