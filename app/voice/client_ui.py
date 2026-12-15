@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 from typing import Literal
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -15,7 +16,7 @@ from app.llm.factory import get_chat_model
 from app.safety.provider_privacy import redact_text
 from app.safety.vita_delivery import protected_input_reason
 from app.vita.actions import VITA_DESTINATIONS
-from app.vita.routing import capture_query
+from app.vita.routing import capture_query, normalize
 from app.voice.itinerary import first_observation, resume
 from app.voice.language import latest_user_index
 from app.voice.order import (
@@ -365,6 +366,44 @@ def short_reply(decision: dict, english: bool) -> str | None:
     return None
 
 
+_OPEN_SOS = re.compile(
+    r"(?:vita )?(?:(?:por favor|please) )?(?:abre|abrir|open) (?:el )?sos"
+    r"(?: (?:ahora|now|por favor|please))?"
+)
+
+
+def _open_sos(history: list, view: dict) -> dict | None:
+    """El acceso del dock solo abre la revisión. Nunca inferir llamada ni aviso."""
+    if any(args.get("action") != "observe" or args.get("value") for args, _ in history):
+        return None
+    nodes = [node for node in view["nodes"] if isinstance(node, dict)]
+    access = [
+        node
+        for node in nodes
+        if node.get("name") in {"Abrir SOS de emergencia", "Open emergency SOS"}
+        and node.get("role") == "button"
+        and node.get("risk") == "free"
+        and not node.get("disabled")
+        and not node.get("dataOnly")
+        and not restricted_control(node)
+    ]
+    if not access:
+        offset = view.get("next")
+        previous = history[-1][0].get("offset", 0)
+        if type(offset) is int and type(previous) is int and 0 <= previous < offset <= 4096:
+            return {"action": "observe", "offset": offset}
+    if len(access) != 1:
+        return None
+    ref = access[0].get("ref")
+    if (
+        not isinstance(ref, str)
+        or not 0 < len(ref) <= 48
+        or sum(n.get("ref") == ref for n in nodes) != 1
+    ):
+        return None
+    return {"action": "tap", "ref": ref}
+
+
 async def choose(text, screen, history, *, reply=None, english=False):
     """Planificador sin herramientas de escritura, con salida estructurada y refs observadas."""
     if history and blocked_mutation(text):
@@ -393,6 +432,9 @@ async def choose(text, screen, history, *, reply=None, english=False):
         return None
     try:
         if history:
+            spoken = " ".join(re.findall(r"\w+", normalize(text)))
+            if _OPEN_SOS.fullmatch(spoken):
+                return _open_sos(history, view)
             resolved = resume(history, view)
             if resolved is not NotImplemented:
                 return resolved

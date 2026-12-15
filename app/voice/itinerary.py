@@ -3,6 +3,28 @@
 from app.voice.order import ROUTES
 from app.voice.order_targets import TARGETS, restricted_control
 
+_LOCAL = {"plan_back", "minimize_bubble"}
+
+
+def _matches(goal: str, node: dict) -> bool:
+    target = TARGETS[goal]
+    name = node.get("name")
+    if target.action == "scroll":
+        return node.get("role") == "scroll" and node.get("risk") == "free"
+    if goal == "plan_back":
+        return (
+            node.get("risk") == "free"
+            and isinstance(name, str)
+            and (name in {"Volver", "Atrás", "Back"} or name.startswith(("Volver a ", "Back to ")))
+        )
+    if goal == "protocol_reminder":
+        return node.get("role") in {"switch", "checkbox"} and name in {
+            target.label,
+            "Recordatorio del protocolo",
+            "Protocol reminder",
+        }
+    return name == target.label
+
 
 def first_observation(decision: dict) -> dict | None:
     steps = decision["steps"]
@@ -16,6 +38,9 @@ def first_observation(decision: dict) -> dict | None:
         return {"action": "observe"}
     first = TARGETS[ids[0]]
     destination = decision["screen"]
+    if len(ids) == 1 and ids[0] in _LOCAL:
+        # Sin destino: observar la pantalla actual sin crear historial artificial.
+        return {"action": "observe", "value": "|" + ids[0]}
     if first.action in {"back", "close"} or any(key.startswith("sos_") for key in ids):
         return {"action": "observe"}
     if destination not in ROUTES or any(TARGETS[key].screen != destination for key in ids):
@@ -31,11 +56,14 @@ def resume(history: list, view: dict):
         return NotImplemented
     screen, _, pending = initial["value"].partition("|")
     goals = pending.split(",")
+    local = not screen and pending in _LOCAL
+    if local:
+        screen = history[0][1].get("view", {}).get("screen")
     if (
         screen not in ROUTES
         or view.get("screen") != screen
         or len(goals) > 5
-        or any(key not in TARGETS or TARGETS[key].screen != screen for key in goals)
+        or (not local and any(key not in TARGETS or TARGETS[key].screen != screen for key in goals))
     ):
         return None
     index = 0
@@ -53,25 +81,21 @@ def resume(history: list, view: dict):
     nodes = [
         node
         for node in view["nodes"]
-        if isinstance(node, dict)
-        and not node.get("dataOnly")
-        and (
-            node.get("role") == "scroll"
-            if target.action == "scroll"
-            else node.get("name") == target.label
-        )
+        if isinstance(node, dict) and not node.get("dataOnly") and _matches(goals[index], node)
     ]
     if not nodes:
         offset = view.get("next")
         if type(offset) is int and history[-1][0].get("offset", 0) < offset <= 4096:
             return {"action": "observe", "offset": offset}
         # Nunca sustituir un control oculto por una acción sugerida por terceros.
-        if not any(isinstance(n, dict) and not n.get("dataOnly") for n in view["nodes"]):
+        if local or not any(isinstance(n, dict) and not n.get("dataOnly") for n in view["nodes"]):
             return None
         return NotImplemented
     if len(nodes) != 1:
         return None
     node = nodes[0]
+    if target.action == "toggle" and node.get("checked") in (True, "true"):
+        return None
     ref = node.get("ref")
     if node.get("risk") == "sos":
         return NotImplemented

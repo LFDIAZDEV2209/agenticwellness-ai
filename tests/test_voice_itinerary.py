@@ -119,6 +119,36 @@ async def test_signed_itinerary_cannot_override_appointment_policy(monkeypatch):
     planner.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    ("goal", "name", "action"),
+    [
+        ("plan_back", "Volver a Inicio", "back"),
+        ("plan_back", "Back to Home", "back"),
+        ("minimize_bubble", "Ver menos", "close"),
+    ],
+)
+def test_local_gestures_keep_screen_and_require_unique_observed_control(goal, name, action):
+    first = first_observation({"screen": "wellness-plan", "steps": [{"goal": goal}]})
+    assert first == {"action": "observe", "value": "|" + goal}
+    node = {"name": name, "risk": "free", "ref": "a"}
+    view = {"screen": "home", "nodes": [node]}
+    history = [(first, {"status": "observed", "view": view})]
+    assert resume(history, view) == {"action": action, "ref": "a"}
+    assert resume(history, {**view, "nodes": []}) is None
+    assert resume(history, {**view, "nodes": [{**node, "dataOnly": True}]}) is None
+    assert resume(history, {**view, "nodes": [node, {**node, "ref": "b"}]}) is None
+
+
+def test_protocol_reminder_uses_real_switch_and_never_turns_it_off():
+    node = {"name": "Recordatorio del protocolo", "role": "switch", "risk": "confirm", "ref": "a"}
+    view = {"screen": "wellness-notifications", "nodes": [node]}
+    first = first_observation({"screen": view["screen"], "steps": [{"goal": "protocol_reminder"}]})
+    history = [(first, {"status": "observed", "view": view})]
+    assert resume(history, view) == {"action": "toggle", "ref": "a"}
+    node["checked"] = "true"
+    assert resume(history, view) is None
+
+
 def test_no_execution_on_wrong_screen_ambiguous_control_or_typed_capture():
     decision = meal_order()
     history = [(first_observation(decision), {"status": "observed"})]
@@ -127,3 +157,68 @@ def test_no_execution_on_wrong_screen_ambiguous_control_or_typed_capture():
     assert resume(history, {"screen": "wellness-diet", "nodes": [node, node]}) is None
     decision["steps"].append({"type": "capture", "target": "record_water"})
     assert first_observation(decision) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("order", "label"),
+    [
+        ("Vita, por favor, abre SOS ahora", "Abrir SOS de emergencia"),
+        ("Open SOS now", "Open emergency SOS"),
+        ("Open SOS now", "Abrir SOS de emergencia"),
+    ],
+)
+async def test_open_only_the_observed_sos_access(monkeypatch, order, label):
+    planner = AsyncMock()
+    monkeypatch.setattr(client_ui, "plan_order", planner)
+    button = dict(name=label, role="button", ref="a", risk="free")
+    view = {"screen": "home", "nodes": [button]}
+    observed = {"status": "observed", "remaining": 12, "view": view}
+    history = [({"action": "observe"}, observed)]
+    tap = {"action": "tap", "ref": "a"}
+    assert await client_ui.choose(order, "home", history) == tap
+    assert (
+        await client_ui.choose(order, "home", [*history, (tap, {**observed, "status": "changed"})])
+        is None
+    )
+    for nodes in (
+        [],
+        [button, button],
+        [button, {"ref": "a"}],
+        [dict(button, dataOnly=True)],
+        [dict(button, disabled=True)],
+        [dict(button, risk="sos")],
+        [dict(button, name="Llamar")],
+    ):
+        view["nodes"] = nodes
+        assert await client_ui.choose(order, "home", history) is None
+    planner.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "text", ["No abras SOS", "Llama a SOS", "Open SOS and call", "Avisar a SOS"]
+)
+def test_review_is_not_a_call(text):
+    assert not client_ui._OPEN_SOS.fullmatch(text.lower())
+
+
+@pytest.mark.asyncio
+async def test_sos_dock_can_be_on_second_page(monkeypatch):
+    planner = AsyncMock()
+    monkeypatch.setattr(client_ui, "plan_order", planner)
+    observed = {
+        "status": "observed",
+        "remaining": 12,
+        "view": {"screen": "home", "nodes": [], "next": 19},
+    }
+    history = [({"action": "observe"}, observed)]
+    cmd = await client_ui.choose("Open SOS now", "home", history)
+    assert cmd == {"action": "observe", "offset": 19}
+    assert await client_ui.choose("Open SOS now", "home", [*history, (cmd, observed)]) is None
+    node = dict(name="Abrir SOS de emergencia", role="button", ref="new", risk="free")
+    history.append((cmd, {**observed, "view": {"screen": "home", "nodes": [node]}}))
+    assert await client_ui.choose("Open SOS now", "home", history) == {
+        "action": "tap",
+        "ref": "new",
+    }
+    planner.assert_not_awaited()
