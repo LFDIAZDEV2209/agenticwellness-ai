@@ -370,11 +370,11 @@ def _rejected_proposal(message, language):
         return None
     if result.get("code") == "vita_capture_enrollment_unavailable":
         return (
-            "I couldn't log it. Your account doesn't have an active plan for this record yet. "
-            "Nothing was saved."
+            "I couldn't save it because you don't have an active program yet. "
+            "Ask your care team to activate it, and then I can log this for you."
             if language == "en"
-            else "No pude registrarlo. Tu cuenta aún no tiene un plan activo para ese dato. "
-            "No guardé nada."
+            else "No pude guardarlo porque aún no tienes un programa activo. "
+            "Pídele a tu equipo de salud que lo active y ya podré anotarlo."
         )
     if result.get("code") in {"vita_capture_unavailable", "tool_timeout"}:
         return (

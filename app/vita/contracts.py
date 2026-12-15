@@ -120,7 +120,7 @@ class VitalsArguments(EmptyArguments):
 
 
 RecordResource = Literal[
-    "profile", "vitals", "medications", "nutrition", "assessments", "documents"
+    "profile", "vitals", "medications", "nutrition", "assessments", "documents", "notices"
 ]
 MeasurementSource = Literal["device", "patient", "professional", "lab", "health_test", "legacy"]
 JsonNumber = StrictInt | Annotated[float, Field(strict=True, allow_inf_nan=False)]
@@ -282,6 +282,18 @@ class NutritionIntake(RecordDto):
     fiber_g: JsonNumber | None
     water_ml: StrictInt | None
     source: str
+    foods: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class Notice(RecordDto):
+    type: str
+    title: str | None
+    sent_at: AwareDatetime
+
+
+class NoticesRecord(RecordDto):
+    unread_count: StrictInt = Field(ge=0)
+    items: list[Notice] = Field(max_length=3)
 
 
 class MotorMenu(RecordDto):
@@ -391,6 +403,7 @@ class RecordReadResult(BaseModel):
         | AssessmentsRecord
         | DocumentsRecord
         | DocumentContent
+        | NoticesRecord
         | None
     ) = None
     code: str | None = None
