@@ -16,6 +16,7 @@ from app.safety.provider_privacy import redact_text
 from app.safety.vita_delivery import protected_input_reason
 from app.vita.actions import VITA_DESTINATIONS
 from app.vita.routing import capture_query
+from app.voice.itinerary import first_observation, resume
 from app.voice.language import latest_user_index
 from app.voice.order import (
     BLOCK_CODES,
@@ -315,10 +316,18 @@ async def plan_order(text: str, screen: str | dict, history: list) -> dict:
 
 async def choose(text, screen, history):
     """Planificador sin herramientas de escritura, con salida estructurada y refs observadas."""
+    if history and blocked_appointment(text):
+        return None
     view = {}
     if history:
         result = history[-1][1]
-        if result.get("status") not in ("observed", "changed") or not result.get("remaining"):
+        remaining = result.get("remaining")
+        if (
+            result.get("status") not in ("observed", "changed")
+            or type(remaining) is not int
+            or not 0 < remaining <= MAX_STEPS
+            or len(history) > MAX_STEPS
+        ):
             return None
         view = result.get("view")
         if (
@@ -330,9 +339,13 @@ async def choose(text, screen, history):
     elif protected_input_reason(text) or capture_query(text):
         return None
     try:
+        if history:
+            resolved = resume(history, view)
+            if resolved is not NotImplemented:
+                return resolved
         result = await plan_order(text, screen, history)
         if not history and result.get("goal"):
-            return {"action": "observe"}
+            return first_observation(result)
         return result["choice"]
     except (TimeoutError, ValidationError, ValueError, KeyError):
         logger.warning("vita_ui_choice_invalid")
