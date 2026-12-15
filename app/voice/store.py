@@ -286,6 +286,16 @@ class VoiceStore:
             await self._current_locked(session, admission)
             yield
 
+    async def promote_control(self, admission: TurnAdmission) -> TurnAdmission:
+        """Entrega el turno al grafo solo si sigue vigente la misma transcripción."""
+        if admission.action != "control":
+            raise VoiceContextError("voice_control_required", 409)
+        async with async_session() as session:
+            turn = await self._current_locked(session, admission)
+            turn.status = "running"
+            await session.commit()
+        return replace(admission, action="run")
+
     async def finish_admission(
         self, admission: TurnAdmission, status: Literal["completed", "interrupted"]
     ) -> bool:

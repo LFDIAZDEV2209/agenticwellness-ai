@@ -287,6 +287,19 @@ async def test_invalid_previous_prefix_rejects_without_superseding_and_has_safe_
         await admit(owner, "fixture one", "fixture two", "fixture three")
 
 
+async def test_voice_planner_cannot_promote_superseded_control(rig):
+    owner = await binding(rig)
+    old = await admit(owner, "Antes", phase="control")
+    fresh = await admit(owner, "Corrección", phase="control", counter=2)
+    with pytest.raises(VoiceContextError, match="obsolete"):
+        await store.voice_store.promote_control(old)
+    runner = await store.voice_store.promote_control(fresh)
+    assert runner.action == "run" and runner.response_message_id == fresh.response_message_id
+    await store.voice_store.check_current(runner)
+    with pytest.raises(VoiceContextError, match="obsolete"):
+        await store.voice_store.promote_control(fresh)
+
+
 async def test_control_roundtrip_reserves_one_logical_utterance_and_no_extra_run(rig):
     owner = await binding(rig)
     control = await admit(owner, "English fixture", phase="control")

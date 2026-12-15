@@ -204,6 +204,12 @@ class SimulatedStore:
                         return replace(admission, action="replay")
                 await asyncio.sleep(interval)
 
+    async def promote_control(self, admission):
+        async with self.lock:
+            await self._current(admission)
+            self.receipts[admission.ordinal].status = "running"
+            return replace(admission, action="run")
+
     async def finish_admission(self, admission, status):
         assert admission.action == "run"
         async with self.lock:
@@ -317,6 +323,46 @@ async def post(rig, payload=None, headers=None):
 LANGUAGE_TOOLS = [{"type": "function", "function": {"name": "language_detection"}}]
 
 
+@pytest.mark.parametrize("interrupt", [True, False])
+async def test_vita_ui_ack_precedes_planning_and_rechecks_epoch(rig, interrupt, caplog):
+    caplog.set_level("INFO", logger=vita_voice.__name__)
+    settings = get_settings()
+    rig.store.record.version_id = "fixture"
+    rig.monkeypatch.setattr(settings, "vita_elevenlabs_version_id", "fixture")
+    rig.monkeypatch.setattr(settings, "vita_pilot_enabled", True)
+    rig.monkeypatch.setattr(vita_voice, "_check_rate_limit", lambda *_: None)
+    rig.monkeypatch.setattr(
+        vita_voice, "pilot_context", AsyncMock(return_value={"screen": "home"})
+    )
+    choose = AsyncMock(return_value={"action": "observe"})
+    rig.monkeypatch.setattr(vita_voice.client_ui, "choose", choose)
+    payload = vita_voice.CompletionRequest.model_validate(
+        body("Abre el historial", tools=[{"type": "function", "function": {"name": "vita_ui"}}])
+    )
+    response = await vita_voice.completion(
+        payload, None, rig.headers["X-Vita-Session"], "conv_fixture", 1, FakeDbSession(), rig.graph
+    )
+    stream = response.body_iterator
+    assert "Un momento." in await anext(stream)
+    choose.assert_not_awaited()
+    assert "vita_ui_ack elapsed_ms=" in caplog.text
+    if interrupt:
+        rig.store.receipts[1].status = "interrupted"
+        assert [chunk async for chunk in stream] == ["data: [DONE]\n\n"]
+        choose.assert_not_awaited()
+        assert "vita_ui_step" not in caplog.text
+    else:
+        first = json.loads((await anext(stream))[6:])
+        call = first["choices"][0]["delta"]["tool_calls"][0]
+        assert json.loads(call["function"]["arguments"]) == {"action": "observe"}
+        assert "vita_ui_step index=0 elapsed_ms=" in caplog.text
+        assert (await anext(stream)).startswith("data: ")
+        assert [chunk async for chunk in stream] == ["data: [DONE]\n\n"]
+        choose.assert_awaited_once()
+    rig.resolver.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_vita_ui_elevenlabs_stream_and_tool_result_share_one_turn(rig):
     # Contrato Chat Completions del agente vita-ui-v1. Datos de usuario sintéticos.
     from scripts.provision_vita_ui import TOOL
@@ -341,6 +387,11 @@ async def test_vita_ui_elevenlabs_stream_and_tool_result_share_one_turn(rig):
             json.loads(line[6:])
             for line in response.text.splitlines() if line.startswith("data: {")
         ]
+        if not index:
+            ack = chunks.pop(0)
+            assert ack["choices"][0]["delta"] == {"content": "Un momento. "}
+            assert ack["id"] == chunks[0]["id"]
+        assert len(chunks) == 2
         call = chunks[0]["choices"][0]["delta"]["tool_calls"][0]
         assert call["function"]["name"] == "vita_ui"
         assert json.loads(call["function"]["arguments"])["action"] == action
