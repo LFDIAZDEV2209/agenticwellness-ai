@@ -250,6 +250,8 @@ TARGETS = {
     "sos_alert": Target("wellness-emergency", "Avisar"),
     "read_notifications": Target("wellness-notifications", "Ver avisos"),
     "mark_read": Target("wellness-notifications", "Guardar leído"),
+    "vita_notices_on": Target("wellness-notifications", "Activar avisos de Vita"),
+    "vita_notices_off": Target("wellness-notifications", "Desactivar avisos de Vita"),
     "quiet_hours": Target("wellness-notifications", "Guardar horario"),
     "protocol_reminder": Target("wellness-notifications", "Activar recordatorio", "toggle"),
     "policies": Target("wellness-privacy", "Ver políticas"),

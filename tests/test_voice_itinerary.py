@@ -6,6 +6,7 @@ import pytest
 
 from app.voice import client_ui
 from app.voice.itinerary import first_observation, resume
+from app.voice.order import Operation, Sequence, prepare_execution, validated
 
 
 def meal_order():
@@ -276,3 +277,85 @@ async def test_review_only_from_first_turn_to_observation(text, monkeypatch):
 )
 def test_no_wake_word_correction_for_other_intents(text):
     assert not client_ui._review_request(text)
+
+
+def notices(name, risk="confirm", **extra):
+    node = {"name": name, "role": "button", "risk": risk, "ref": "a", **extra}
+    return {"screen": "wellness-notifications", "nodes": [node]}
+
+
+def notices_start(goal, *views):
+    first = first_observation({"screen": "wellness-notifications", "steps": [{"goal": goal}]})
+    assert first == {"action": "observe", "value": f"wellness-notifications|{goal}"}
+    steps = [first] + [{"action": "observe"}] * (len(views) - 1)
+    return [
+        (step, {"status": "observed", "view": view})
+        for step, view in zip(steps, views, strict=True)
+    ]
+
+
+@pytest.mark.parametrize(
+    "goal,name,other",
+    [
+        ("vita_notices_on", "Activar avisos de Vita", "Desactivar avisos de Vita"),
+        ("vita_notices_on", "Turn on Vita notifications", "Turn off Vita notifications"),
+        ("vita_notices_off", "Desactivar avisos de Vita", "Activar avisos de Vita"),
+        ("vita_notices_off", "Turn off Vita notifications", "Turn on Vita notifications"),
+    ],
+)
+def test_vita_notices_tap_only_the_requested_button(goal, name, other):
+    view = notices(name)
+    assert resume(notices_start(goal, view), view) == {"action": "tap", "ref": "a"}
+    # Ya está como se pidió: nunca se pulsa el botón contrario.
+    done = notices_start(goal, notices(other))
+    assert resume(done, notices(other)) is None
+    assert "ya están" in client_ui.status_reply(done, False)
+    assert "already" in client_ui.status_reply(done, True)
+    for unsafe in (notices(name, "free"), notices(name, "blocked"), notices(name, dataOnly=True)):
+        assert (resume(notices_start(goal, unsafe), unsafe) or {}).get("action") != "tap"
+
+
+def test_vita_notices_wait_for_the_preference_and_then_stop():
+    empty = {"screen": "wellness-notifications", "nodes": []}
+    for seen in (1, 2):
+        history = notices_start("vita_notices_on", *[empty] * seen)
+        assert resume(history, empty) == {"action": "observe"}
+    history = notices_start("vita_notices_on", *[empty] * 3)
+    assert resume(history, empty) is None
+    assert "No encontré" in client_ui.status_reply(history, False)
+
+
+def test_turning_on_notices_leaves_the_permission_to_the_person():
+    view = notices("Activar avisos de Vita")
+    history = notices_start("vita_notices_on", view)
+    alert = notices("Permitir avisos")
+    history.append(({"action": "tap", "ref": "a"}, {"status": "changed", "view": alert}))
+    assert resume(history, alert) is None
+    assert client_ui.status_reply(history, False) == (
+        "Ya casi. Toca «Permitir avisos» para terminar."
+    )
+
+
+@pytest.mark.parametrize(
+    "text,op,expected",
+    [
+        ("Llévame a mi progreso", "get_my_progress", [("navigate", "wellness-year")]),
+        ("Quiero ver mi progreso, por favor", "get_my_progress", [("navigate", "wellness-year")]),
+        ("Show me my progress", "get_my_progress", [("navigate", "wellness-year")]),
+        ("¿Cómo va mi progreso?", "get_my_progress", []),
+        ("Muéstrame mi progreso con el peso", "get_my_progress", []),
+        ("Abre mi racha", "get_my_progress", []),
+    ],
+)
+def test_asking_for_the_progress_screen_is_not_a_reading(text, op, expected):
+    decision = validated(Sequence(steps=[Operation(op=op)]).expand(), text, {})
+    assert decision["plan"] == expected
+    assert list(decision["tools"]) == ([] if expected else ["get_my_progress"])
+
+
+@pytest.mark.parametrize("op", ["weight_input", "glucose_input"])
+def test_measurement_without_a_number_asks_instead_of_giving_up(op):
+    order = Sequence(steps=[Operation(op=op)]).expand()
+    decision = prepare_execution(validated(order, "quiero registrar mi peso", {}))
+    assert (decision["intent"], decision["field"]) == ("clarify", "record_measurement")
+    assert decision["question"]
