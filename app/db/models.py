@@ -335,6 +335,53 @@ class VitaTurnEvent(Base):
     created_at: Mapped[datetime] = _timestamptz("created_at", default_now=True)
 
 
+class VitaVoiceEvent(Base):
+    """Etapa técnica de un turno de voz emitida por la IA, la API o el teléfono.
+
+    Va aparte de `vita_turn_events` porque llega después del cierre del turno o sin
+    que exista. Sin paciente, usuario ni hilo. Caduca a los 90 días.
+    """
+
+    __tablename__ = "vita_voice_events"
+    __table_args__ = (
+        CheckConstraint("source IN ('ai', 'api', 'app')", name="ck_vita_voice_events_source"),
+        CheckConstraint("elapsed_ms >= 0", name="ck_vita_voice_events_elapsed"),
+        Index("ix_vita_voice_events_session_recorded", "session_id", "recorded_at"),
+        Index("ix_vita_voice_events_recorded", "recorded_at"),
+        Index(
+            "uq_vita_voice_events_natural",
+            "session_id",
+            "source",
+            "stage",
+            "seq",
+            "code",
+            text("COALESCE(reason, '')"),
+            text("COALESCE(ordinal, -1 - provider_turn, 0)"),
+            unique=True,
+        ),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    session_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey(f"{SCHEMA}.vita_voice_sessions.id", ondelete="CASCADE")
+    )
+    ordinal: Mapped[int | None] = mapped_column(Integer)
+    provider_turn: Mapped[int | None] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(8), nullable=False)
+    stage: Mapped[str] = mapped_column(String(32), nullable=False)
+    code: Mapped[str] = mapped_column(String(64), nullable=False)
+    reason: Mapped[str | None] = mapped_column(String(64))
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    elapsed_ms: Mapped[int | None] = mapped_column(Integer)
+    screen: Mapped[str | None] = mapped_column(String(64))
+    tool: Mapped[str | None] = mapped_column(String(64))
+    language: Mapped[str | None] = mapped_column(String(2))
+    release: Mapped[str | None] = mapped_column(String(40))
+    qa: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    recorded_at: Mapped[datetime] = _timestamptz("recorded_at", default_now=True)
+
+
 VITA_ATTACHMENT_KINDS = ("image", "pdf")
 
 

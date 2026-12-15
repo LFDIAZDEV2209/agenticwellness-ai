@@ -1,0 +1,105 @@
+{
+  "schema": "https://agenticwellness.ai/schemas/vita/voice-events-v1.json",
+  "stages": {
+    "session_open": {
+      "sources": ["api", "app"],
+      "ok": ["opened"],
+      "fail": ["unavailable", "forbidden", "timeout"]
+    },
+    "session_close": {
+      "sources": ["api", "app"],
+      "ok": ["user_closed", "revoked", "expired", "background", "logout"],
+      "fail": ["consent_withdrawn", "connection_lost", "error"]
+    },
+    "proxy": {
+      "sources": ["api"],
+      "ok": ["completed"],
+      "fail": [
+        "client_aborted",
+        "timeout",
+        "upstream_rejected",
+        "invalid_context",
+        "invalid_content_type",
+        "incomplete",
+        "transport_error"
+      ],
+      "reasons": [
+        "before_response",
+        "waiting_first_token",
+        "streaming",
+        "after_terminal",
+        "request_validation",
+        "history_state_unavailable",
+        "vita_thread_busy",
+        "vita_ui_binding",
+        "vita_ui_unavailable",
+        "vita_voice_disabled_or_unverified",
+        "voice_access_unavailable",
+        "voice_context_binding",
+        "voice_context_invalid",
+        "voice_context_unconfigured",
+        "voice_hash_invalid",
+        "voice_privacy_unavailable",
+        "voice_runtime_unavailable",
+        "voice_service_auth_required",
+        "voice_session_inactive",
+        "voice_thread_wait_timeout",
+        "voice_turn_conflict",
+        "voice_turn_invalid",
+        "voice_turn_obsolete",
+        "voice_turn_wait_timeout",
+        "unknown"
+      ]
+    },
+    "admission": {
+      "sources": ["ai"],
+      "ok": ["run", "replay", "wait", "control"],
+      "fail": [
+        "obsolete",
+        "request_validation",
+        "rate_limited",
+        "vita_ui_binding",
+        "vita_ui_unavailable",
+        "vita_voice_disabled_or_unverified",
+        "voice_access_unavailable",
+        "voice_context_binding",
+        "voice_context_invalid",
+        "voice_hash_invalid",
+        "voice_session_inactive",
+        "voice_turn_conflict",
+        "voice_turn_invalid",
+        "voice_turn_wait_timeout",
+        "rejected"
+      ]
+    },
+    "publish": { "sources": ["api"], "ok": ["published"], "fail": ["stale", "rejected"] },
+    "ready": { "sources": ["api"], "ok": ["ready"], "fail": ["stale"] },
+    "mounted": { "sources": ["api"], "ok": ["mounted"], "fail": ["stale", "timeout"] },
+    "cancel": { "sources": ["api"], "ok": ["cancelled"], "fail": ["stale"] },
+    "card_shown": { "sources": ["app"], "ok": ["shown"], "fail": ["expired", "error"] },
+    "gesture": {
+      "sources": ["app"],
+      "ok": ["changed", "already_selected", "observed"],
+      "fail": [
+        "unchanged",
+        "blocked",
+        "declined",
+        "cancelled",
+        "expired",
+        "missing",
+        "busy",
+        "inactive",
+        "stopped",
+        "stale"
+      ]
+    },
+    "confirm": { "sources": ["app"], "ok": ["confirmed", "declined"], "fail": ["expired", "error"] },
+    "receipt": { "sources": ["app"], "ok": ["received"], "fail": ["timeout", "error"] },
+    "consent": {
+      "sources": ["app"],
+      "ok": ["granted"],
+      "fail": ["voice_missing", "sensitive_missing", "food_missing", "unavailable"]
+    },
+    "connection": { "sources": ["app"], "ok": ["connected"], "fail": ["lost", "error"] }
+  }
+}

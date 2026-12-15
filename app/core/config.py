@@ -100,6 +100,10 @@ class Settings(BaseSettings):
     # Harness Vita (Ola A): event log append-only por turno y presupuesto de
     # contexto. El log es best-effort; desactivarlo no afecta al turno.
     vita_turn_log_enabled: bool = True
+    # Eventos técnicos de voz (`ai.vita_voice_events`). Apagado: la ingesta responde 404.
+    vita_observability_enabled: bool = False
+    # Cuentas de prueba (`auth.users.Id` separados por coma) para apartarlas del uso real.
+    vita_qa_user_ids: str = ""
     vita_context_token_budget: int = Field(default=12_000, ge=4_000, le=200_000)
     vita_voice_enabled: bool = False
     vita_pilot_enabled: bool = False

@@ -1,0 +1,63 @@
+# Eventos técnicos de Vita por voz
+
+Etapas de un turno de voz que el event log por turno (`ai.vita_turns`) no puede guardar: las de la API y el teléfono, que llegan después del cierre, y las de turnos rechazados antes de generar. Cambio OpenSpec: `vita-observabilidad`.
+
+## Qué se guarda
+
+Tabla `ai.vita_voice_events`: sesión de voz, ordinal, contador del proveedor, origen, etapa, código, motivo, milisegundos, pantalla, herramienta, idioma, versión y marca de prueba. No hay columna de paciente, usuario ni hilo, ni ningún campo de texto libre.
+
+Etapas y códigos: `app/observability/voice-events.json`. `ok` y `fail` separan lo normal de lo que cuenta como fallo. `sources` dice quién puede emitir cada etapa. Pantallas y herramientas salen de `app/vita/pilot-catalog.json`.
+
+Caducan a los 90 días y se borran con su sesión. La tabla no admite `UPDATE`.
+
+## Ingesta
+
+`POST /internal/vita/observability/events`, con `X-Internal-Key`.
+
+```json
+{
+  "source": "app",
+  "sessionId": "…",
+  "userId": "…",
+  "release": "1.8.0",
+  "events": [
+    { "id": "uuid", "stage": "card_shown", "code": "shown", "seq": 0, "elapsedMs": 812, "screen": "wellness-diet", "tool": "record_meal" }
+  ]
+}
+```
+
+- **Sesión:** `sessionId` con `userId`, que la API toma del JWT, o `sessionToken`, el contexto firmado que recibe el proxy. El contexto no se guarda.
+- **Turno:** `ordinal` o `providerTurn`, solo desde la API. El contador del proveedor se repite entre turnos; con `ordinal` la asignación es exacta. Sin ninguno se usa el último turno admitido.
+- **Sesión cerrada:** durante los cinco minutos siguientes a su vencimiento se aceptan `session_close` y `connection`.
+- **Contexto no verificable:** solo se guarda la etapa `proxy`, sin sesión.
+
+- **Motivo:** `reason` es opcional. En el proxy lleva la fase del corte o el código del rechazo. Un motivo fuera de la lista se guarda como `unknown`, para no perder el fallo.
+
+Responde `202` con `accepted` y `discarded`. Un evento fuera del catálogo se descarta sin registrar su contenido; los demás del lote se guardan. Topes: 50 por envío y 500 por sesión.
+
+### Repeticiones
+
+El proveedor reintenta y el teléfono puede reenviar. Hay dos protecciones:
+
+- **`id`:** el mismo evento reenviado no se duplica, aunque entretanto haya empezado otro turno.
+- **Sesión, origen, turno, etapa, `seq`, código y motivo:** un reintento con el mismo resultado cuenta una vez. Si el resultado cambia, por ejemplo un rechazo y luego un turno completo, se guardan los dos.
+
+`seq` numera desde 0 las repeticiones de una misma etapa dentro del turno, como los gestos. La fija quien emite. Sin sesión verificable solo protege el `id`.
+
+### Turnos rechazados
+
+Un 422 no crea turno, así que se guarda sin `ordinal` y con `provider_turn`. No se deduce el ordinal porque el contador se repite y el fallo acabaría en el turno anterior. Un turno obsoleto sí conserva su ordinal. La IA registra ambos con `record_ai_events`, etapa `admission`, aunque la sesión ya esté cerrada.
+
+| Código | Motivo |
+| --- | --- |
+| 404 `vita_observability_disabled` | Interruptor apagado |
+| 404 `voice_session_not_found` | Sesión inexistente, ajena o vencida, sin distinguir cuál |
+| 422 `vita_voice_events_invalid` | Sobre del lote inválido |
+| 503 `vita_voice_events_unavailable` | La base de datos no respondió en un segundo |
+
+Quien llama ignora los fallos: perder un evento nunca afecta al paciente.
+
+## Configuración
+
+- `VITA_OBSERVABILITY_ENABLED` (`false`): activa la ingesta. La purga corre siempre.
+- `VITA_QA_USER_IDS` (vacío): cuentas cuyas sesiones se marcan como prueba.
