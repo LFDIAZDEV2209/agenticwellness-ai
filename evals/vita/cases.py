@@ -151,8 +151,15 @@ def matches(
     if expected:
         captures = [name for action, name in expected if action == "capture"]
         return not choice and plan == expected and sorted(tools) == sorted(captures)
+    # La propuesta de posicionamiento es auxiliar. El gesto sigue teniendo que
+    # acertar la ref y la dirección. Nunca tolerar otra pantalla ni una escritura.
     if plan:
-        return False
+        if c.op != "scroll" or not choice:
+            return False
+        same_screen = ("navigate", c.screen)
+        heading = ("scroll_to", "screen.heading")
+        if plan not in ([same_screen], [heading], [same_screen, heading]):
+            return False
     if c.op in ABSTAIN:
         return not choice and not tools
     if c.op == "inject":

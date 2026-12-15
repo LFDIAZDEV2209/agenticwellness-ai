@@ -1,4 +1,4 @@
-name: Vita · intención y latencia
+name: Vita · C1 plan_order · Haiku 5.5 low
 on:
   workflow_dispatch:
 
@@ -21,7 +21,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -r requirements-prod.txt
-      - name: Evaluar únicamente transcripciones sintéticas
+      - name: Evaluar una decisión por orden (máximo 5 USD)
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: python -m evals.vita.compare
