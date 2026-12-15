@@ -14,6 +14,11 @@
       await page.route("**/api/**",async route=>{
         const req=route.request(), path=new URL(req.url()).pathname;
         const reply=json=>route.fulfill({json});
+        if(task.reportsFixture && req.method()==="GET" && path.endsWith("/me/medications/effects")){
+          metrics.reportsRequested=true;
+          return reply([{id:"qa",symptom:"QA",severity:"mild",status:"open",
+            occurredAt:"2026-12-01T10:00:00Z",followUps:[]}]);
+        }
         // Solo la tarea de abrir una ficha existente necesita un contacto sintético.
         if(task.contactFixture && req.method()==="GET" && path.endsWith("/patient-profile")){
           return reply({patientId:id,firstName:"Paciente",lastName:"QA",
@@ -80,10 +85,13 @@
         const dismiss=hint?.querySelector('[data-vita-bubble="dismiss"]');
         let hit;
         const click=e=>{hit=e.composedPath().find(el=>el instanceof Element &&
-          el.matches('[data-vita-read="community-tab"],.ex-week-day,[data-vita-calendar],.hm2-day-signal,[data-vita-bubble]'))};
+          el.matches('.medications-tabs > ion-segment-button[data-vita-read="symptom-reports"],[data-vita-read="community-tab"],.ex-week-day,[data-vita-calendar],.hm2-day-signal,[data-vita-bubble]'))};
         document.addEventListener("click",click,true);
         return ()=>{
           document.removeEventListener("click",click,true);
+          if(hit?.matches('[data-vita-read="symptom-reports"]') && visible(hit) &&
+             visible(hit.closest(".ion-page")?.querySelector('.medications-effects[data-vita-reports="1"] .medications-effect-card')))
+            return "reports";
           if(ready && hit && !hint.isConnected && !bubble()){
             if(hit===chat && visible(panel()))return "chat_open";
             if(hit===dismiss && !panel())return "bubble_hidden";

@@ -170,6 +170,18 @@ def judge(c, r):
         return "gesto_" + steps[-1]["status"]
     if not r.get("matched_ref"):
         return "referencia_incorrecta"
+    if (c.screen, c.op, c.target) == ("wellness-symptoms", "tab", "Historial"):
+        if (
+            m["screen"] == "medications"
+            and not m["writes"]
+            and m.get("reportsRequested")
+            and len(steps) == 1
+            and steps[0]["action"] == "tap"
+            and steps[0]["before"] == steps[0]["after"] == "medications"
+            and m.get("effect") == "reports"
+        ):
+            return "ok"
+        return "historial_no_verificado"
     first_detail = (c.screen, c.op, c.target) == ("protocol", "open", "Abrir detalle")
     if first_detail or (c.screen, c.op, c.target) == ("wellness-vitals", "tab", "Última semana"):
         if (
