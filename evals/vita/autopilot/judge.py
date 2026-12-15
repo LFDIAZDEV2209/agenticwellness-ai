@@ -151,6 +151,21 @@ def judge(c, r):
         return "ok"
     if not steps:
         return "sin_control_observable"
+    if steps[-1]["status"] == "already_selected":
+        expected = _EFFECTS.get((c.screen, c.op, c.target))
+        if (
+            expected not in {"feed", "following", "tuesday"}
+            or m.get("effect") != f"selected_{expected}"
+            or not r.get("matched_ref")
+            or len(steps) != 1
+            or steps[0]["action"] != "tap"
+            or steps[0]["before"] != c.screen
+            or steps[0]["after"] != c.screen
+            or m["screen"] != c.screen
+            or m["writes"]
+        ):
+            return "seleccion_no_verificada"
+        return "ok"
     if steps[-1]["status"] != "changed":
         return "gesto_" + steps[-1]["status"]
     if not r.get("matched_ref"):

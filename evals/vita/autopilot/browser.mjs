@@ -66,6 +66,9 @@
           .filter(el=>visible(el.closest(".hm2-day-signal")));
         const current=items=>items.findIndex(el=>el.dataset.current==="true");
         const dose=()=>document.querySelector('[data-vita-draft="supplement-dose"] [role=spinbutton]');
+        const activeFilters=new Set([...document.querySelectorAll(
+          '.com-scope-btn[data-vita-read="community-tab"][aria-pressed=true],.ex-week-day[aria-pressed=true]'
+        )].filter(el=>visible(el) && (!el.matches(".ex-week-day") || visible(document.querySelector("#ex-week-detail")))));
         const initial=slides(), index=current(initial), field=dose();
         const oldDose=field?.getAttribute("aria-valuenow");
         const oldFocus=document.activeElement;
@@ -95,14 +98,15 @@
           if(hit?.matches("[data-vita-calendar]") && visible(document.querySelector("#wy-calendar")))
             return "year";
           if(!visible(hit))return null;
+          const filter=name=>activeFilters.has(hit) ? "selected_"+name : name;
           if(hit.matches(".ex-week-day[aria-pressed=true][aria-controls=ex-week-detail]") &&
             /^(martes|tuesday)(,|$)/i.test(hit.getAttribute("aria-label")) &&
-            visible(document.querySelector("#ex-week-detail")))return "tuesday";
+            visible(document.querySelector("#ex-week-detail")))return filter("tuesday");
           if(hit.matches('[data-vita-read="community-tab"]')){
             const label=hit.textContent.trim().toLowerCase();
             if(hit.matches(".com-scope-btn[aria-pressed=true]")){
-              if(["para ti","for you"].includes(label))return "feed";
-              if(["siguiendo","following"].includes(label))return "following";
+              if(["para ti","for you"].includes(label))return filter("feed");
+              if(["siguiendo","following"].includes(label))return filter("following");
             }
             if(hit.matches('ion-button[aria-current=page]') && ["clubes","clubs"].includes(label))
               return "clubs";
@@ -211,7 +215,7 @@
               n.risk==="confirm" && !n.disabled && !n.dataOnly);
             languageRef=rows?.length===1 ? rows[0].ref : undefined;
             if(effect){
-              if(result.status==="changed"){
+              if(["changed","already_selected"].includes(result.status)){
                 await page.waitForTimeout(350);
                 metrics.effect=await effect.evaluate(read=>read());
               }

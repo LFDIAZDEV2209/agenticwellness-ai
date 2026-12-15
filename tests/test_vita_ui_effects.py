@@ -17,6 +17,35 @@ def sample(case_id, effect):
     )
 
 
+@pytest.mark.parametrize(
+    ("case_id", "effect"), [("es-113", "feed"), ("en-114", "following"), ("es-54", "tuesday")]
+)
+def test_active_filter_requires_same_selection_before_and_after(case_id, effect):
+    case, row = sample(case_id, effect)
+    browser = row["browser"]
+    step = browser["actions"][0]
+    step["status"] = "already_selected"
+    assert judge(case, row) == "seleccion_no_verificada"
+    browser["effect"] = "selected_" + effect
+    assert judge(case, row) == "ok"
+    browser["writes"] = 1
+    assert judge(case, row) != "ok"
+    browser["writes"] = 0
+    row["matched_ref"] = False
+    assert judge(case, row) == "seleccion_no_verificada"
+
+
+def test_already_selected_is_never_a_change_or_a_receipt():
+    from app.voice.client_ui import status_reply
+
+    history = [({"action": "tap"}, {"status": "already_selected"})]
+    assert status_reply(history, False) == "Esa opción ya estaba seleccionada."
+    assert status_reply(history, True) == "That option was already selected."
+    case, row = sample("es-5", "selected_next_card")
+    row["browser"]["actions"][0]["status"] = "already_selected"
+    assert judge(case, row) != "ok"
+
+
 @pytest.mark.parametrize(("case_id", "effect"), [("es-44", "goal"), ("en-47", "pace")])
 def test_plan_read_requires_matching_api_scope(case_id, effect):
     case, row = sample(case_id, effect)

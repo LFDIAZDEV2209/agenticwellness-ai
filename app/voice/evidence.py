@@ -46,6 +46,7 @@ STEPS = frozenset(
 ACKS = frozenset(
     [
         "changed",
+        "already_selected",
         "observed",
         "unchanged",
         "blocked",
@@ -151,7 +152,10 @@ async def record_turn(
         failed = (
             correction
             or bool(error)
-            or any(s["result"] not in {"changed", "observed", "requested"} for s in steps)
+            or any(
+                s["result"] not in {"changed", "already_selected", "observed", "requested"}
+                for s in steps
+            )
         )
         payload = dict(
             user=digest(secret, "user", owner),
