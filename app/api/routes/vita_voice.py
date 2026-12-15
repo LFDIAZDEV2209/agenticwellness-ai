@@ -527,9 +527,16 @@ async def _deliver_turn(
         request = request.model_copy(update={"message": capture_order})
         config["configurable"]["voice_capture_order"] = capture_order
     elif ui_history:
-        config["configurable"]["vita_ui_reply"] = client_ui.status_reply(
-            ui_history, request.language == "en"
-        )
+        from app.voice.plan_read import focused_scope, plan_reply
+
+        english = request.language == "en"
+        if scope := focused_scope(ui_history):
+            await voice_store.check_current(admission)
+            answer = await plan_reply(scope, record.user_id, english)
+            await voice_store.check_current(admission)
+        else:
+            answer = client_ui.status_reply(ui_history, english)
+        config["configurable"]["vita_ui_reply"] = answer
     try:
         turn = await resolve_turn(
             user_id=record.user_id,
