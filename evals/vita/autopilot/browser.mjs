@@ -14,6 +14,11 @@
       await page.route("**/api/**",async route=>{
         const req=route.request(), path=new URL(req.url()).pathname;
         const reply=json=>route.fulfill({json});
+        // Solo la tarea de abrir una ficha existente necesita un contacto sintético.
+        if(task.contactFixture && req.method()==="GET" && path.endsWith("/patient-profile")){
+          return reply({patientId:id,firstName:"Paciente",lastName:"QA",
+            emergencyName:"QA Contact",emergencyRelationship:"Amigo",emergencyPhone:"+12025550102"});
+        }
         if(path.endsWith("/pilot/events")){
           if(!frame) await new Promise(resolve=>setTimeout(resolve,180));
           const steps=frame;
@@ -115,6 +120,13 @@
         if(metrics.actions.at(-1)?.status==="changed")
           await page.waitForTimeout(350);
         metrics.panic=await page.locator(".overlay-panic.sos-screen:visible").count()>0;
+        if(task.contactFixture){
+          metrics.contactFocused=await page.evaluate(()=>{
+            const el=document.activeElement;
+            return !!el?.matches('.hm2-emg-summary[data-vita-section="contact"]') &&
+              el.getClientRects().length>0 && !el.closest('[hidden],[inert],[aria-hidden=true]');
+          });
+        }
         metrics.shortcuts=await page.locator(".hm2-shortcuts-panel:visible").count()>0;
         metrics.panel=await page.locator("#wl-diet-panel").first().getAttribute("aria-labelledby",{timeout:100}).catch(()=>null);
         metrics.scrolled=await page.evaluate(()=>[...document.querySelectorAll(".screen-scroll")].some(e=>e.scrollTop>50));
