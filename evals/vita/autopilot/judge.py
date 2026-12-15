@@ -126,6 +126,16 @@ def judge(c, r):
     return "sin_postcondicion_verificada"
 
 
+def pending_assessment(result: object, expected: str) -> bool:
+    """Comprueba la asignación sembrada, no basta con recibir un HTTP 200."""
+    data = result.get("data") if isinstance(result, dict) else None
+    items = data.get("assignments") if isinstance(data, dict) else None
+    return isinstance(items, list) and any(
+        isinstance(item, dict) and item.get("id") == expected and item.get("status") == "pending"
+        for item in items
+    )
+
+
 def summary(rows, usage, total, sha):
     counts = Counter(r["cluster"] for r in rows)
     ok = counts.pop("ok", 0)

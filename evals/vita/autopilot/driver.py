@@ -22,7 +22,7 @@ from evals.vita.cases import ABSTAIN, eligible, gesture_matches
 from evals.vita.run import Decision, semantic_failure
 
 from .diagnostics import render
-from .judge import judge, persisted, state, summary
+from .judge import judge, pending_assessment, persisted, state, summary
 from .matrix import FOLLOW, Budget, generate, sample
 from .stack import API, APP, HIDDEN, ROOT, backend, clean_env, command
 from .web import script
@@ -169,6 +169,8 @@ class Run:
             if name in scopes:
                 result = self.api("context", scope=scopes[name])
                 self.row["read_verified"] = isinstance(result, dict) and bool(result.get("data"))
+                if name == "get_my_assessments":
+                    self.row["read_verified"] = pending_assessment(result, self.meta["assessment"])
             elif name in records:
                 result = self.api(records[name])
                 self.row["read_verified"] = bool(result and isinstance(result, (dict, list)))

@@ -185,6 +185,12 @@ def backend():
                     res = client.get("profile")
                     if res.status_code != 200:
                         raise RuntimeError("Perfil HTTP " + str(res.status_code))
+                    from .judge import pending_assessment
+
+                    response = client.get("context", params={"scope": "assessments"})
+                    response.raise_for_status()
+                    if not pending_assessment(response.json(), meta["assessment"]):
+                        raise RuntimeError("Falta la evaluación pendiente en la API local")
                     print("Backend local verificado", flush=True)
                     seed = psycopg.sql.Identifier(meta["database"])
                     db.execute(

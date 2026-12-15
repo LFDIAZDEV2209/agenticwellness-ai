@@ -28,6 +28,7 @@ public sealed partial class NutritionPlanWorkflowTests
         var seed = await EffectiveSeedAsync(db);
         var patient = await db.PatientProfiles.SingleAsync(p => p.Id == seed.Patient);
         var owner = patient.UserId!.Value;
+        var pending = await BatteryAsync(db, patient.Id, completed: false);
         var week = await db.ProgramWeeks.SingleAsync(w => w.EnrollmentId == seed.Enrollment && w.WeekNumber == 1);
         week.TasksSnapshot = WeekSnapshotJson.Serialize([
             new WeekSnapshotTaskRow(3, "emocional", 10, 1), new WeekSnapshotTaskRow(3, "podcast", 10, 2)
@@ -53,7 +54,7 @@ public sealed partial class NutritionPlanWorkflowTests
         using var client = VitaAClient(host, attachKey: false);
         var ready = Path.Combine(folder, "ready");
         await File.WriteAllTextAsync(ready+".tmp", JsonSerializer.Serialize(new {
-            url = client.BaseAddress, owner, patient = patient.Id, database, now
+            url = client.BaseAddress, owner, patient = patient.Id, database, now, assessment = pending.Id
         }));
         File.Move(ready+".tmp", ready);
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(90));
