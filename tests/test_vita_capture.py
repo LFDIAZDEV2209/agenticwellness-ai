@@ -373,7 +373,8 @@ async def test_fallo_transitorio_conserva_la_propuesta_y_reintenta_con_el_mismo_
     done = await graph.ainvoke({"input": "sí"}, config=config(execution="exec-3"))
     assert tool_results(done, "confirm_capture")[0]["status"] == "recorded"
     first, *rest = bodies(requests, "confirm")
-    assert rest and all(sent == first for sent in rest)  # mismo token y turnId → BACK devuelve el mismo recibo
+    # Mismo token y turnId → BACK devuelve el mismo recibo
+    assert rest and all(sent == first for sent in rest)
 
 
 async def test_piloto_emite_plan_desde_modelo_sin_regex():
