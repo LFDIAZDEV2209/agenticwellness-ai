@@ -87,6 +87,29 @@ Un 422 no crea turno, así que se guarda sin `ordinal` y con `provider_turn`. No
 
 Quien llama ignora los fallos: perder un evento nunca afecta al paciente.
 
+## Etapas de la propia IA
+
+`app/observability/voice_capture.py` las apunta en memoria durante el turno y las escribe después, en otra tarea. Admite 100 escrituras pendientes por instancia; lo que no cabe o falla se cuenta como `capture/lost`.
+
+| Etapa | Cuándo | Código |
+| --- | --- | --- |
+| `admission` | Tras la admisión, o al rechazar la petición (422, 403, 409, 429, 503) | Decisión o motivo del rechazo |
+| `ui_return` | Al rechazar el resultado de `vita_ui` | Comprobación que falló; `reason` lleva el diagnóstico de la firma |
+| `pilot_context` | Si la API falla al leer el piloto | `unavailable`; `reason` dice si respondió con error o no respondió |
+| `step` | Al enviar un paso al teléfono | `screen` si actúa, `screen_look` si solo mira, `published` si publica el plan o una tarjeta |
+| `lookup` | Al cerrar, una vez por clase de herramienta | `knowledge`, `personal_read`, `capture` u `other`. Nunca el nombre: diría qué dato de salud se consultó |
+| `route` | Al cerrar | Motivo de la ruta (`general`, `capability`…); `reason` dice si había piloto |
+| `first_token` | Al hablar por primera vez | `spoken` |
+| `answer` | Al cerrar el turno | Estado de la traza; `reason` lleva el código de error |
+
+Los tiempos cuentan desde que la petición entró en la IA. Los bloqueos clínicos se guardan todos como `clinical_guard`, porque el tema ya es un dato de salud. Una petición sin credencial de servicio (401) no deja registro. `VITA_RELEASE` identifica la versión.
+
+### Órdenes resueltas solo con voz
+
+Un turno que termina bien sin `step/screen` ni `step/published` se resolvió solo hablando. No es un fallo por sí mismo: una pregunta se contesta así. Es **sospechoso** si además tiene `route/general` con piloto y `lookup/knowledge`, porque pudo ser una orden que Vita no reconoció. La ruta general prepara `retrieve_knowledge` casi siempre, así que la marca señala turnos por revisar, no errores confirmados.
+
+Pendiente: el acuse, el plan y el turno que queda obsoleto durante la planificación.
+
 ## Configuración
 
 - `VITA_OBSERVABILITY_ENABLED` (`false`): activa la ingesta. La purga corre siempre.

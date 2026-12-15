@@ -27,6 +27,13 @@ from app.observability.turn_trace import (
     error_code,
     persist_turn,
 )
+from app.observability.voice_capture import (
+    CapturedVoiceRoute,
+    step_sent,
+    turn_admitted,
+    turn_routed,
+    ui_return_rejected,
+)
 from app.safety.vita_delivery import classify_output, fallback_text, fingerprint, safety_reason
 from app.vita.capture import bare_confirmation, has_pending_proposals
 from app.vita.client import VitaAccessError, read_catalog
@@ -56,7 +63,9 @@ from app.voice.store import (
 from app.voice.turns import AdmittedVoiceGraph, _thread_slot, prepare_admitted_turn
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/internal/voice/v1", tags=["voice-runtime"])
+router = APIRouter(
+    prefix="/internal/voice/v1", tags=["voice-runtime"], route_class=CapturedVoiceRoute
+)
 
 
 def _log_failure(phase: str, exc: Exception) -> None:
@@ -328,6 +337,7 @@ async def completion(
                 "vita_ui_return_invalid code=%s shape=%s %s",
                 code, client_ui.chain_shape(payload.messages), detail,
             )
+            ui_return_rejected(code, detail, ordinal)
             return _spoken_retry(
                 f"voice:{record.id}:{ordinal}:retry",
                 conversation_language(payload.messages, record.language),
@@ -386,6 +396,7 @@ async def completion(
     except TimeoutError as exc:
         raise HTTPException(status_code=503, detail="voice_turn_wait_timeout") from exc
 
+    turn_admitted(admission.action, admission.ordinal)
     revision = None
     reply = {}
 
@@ -614,6 +625,7 @@ async def _deliver_turn(
                             "vita_ui_step index=%d elapsed_ms=%d",
                             len(ui_history), (time.perf_counter() - request_started) * 1000,
                         )
+                        step_sent(action)
                     yield f"data: {json.dumps(data)}\n\n"
                     data["choices"] = [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]
                     yield f"data: {json.dumps(data)}\n\n"
@@ -915,6 +927,7 @@ async def _deliver_turn(
                         else "failed",
                         failure or "voice_turn_interrupted",
                     )
+            turn_routed(turn.reason, pilot=bool(pilot))
             logger.info(
                 "vita_voice_turn agent=%s version=%s reason=%s "
                 "first_token_ms=%s duration_ms=%s status=%s tools=%s source_count=%s "
