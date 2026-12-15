@@ -4,7 +4,7 @@ import pytest
 
 from app.vita.capture import MeasurementArguments, backend_payload
 from app.voice.client_ui import short_reply
-from app.voice.order import Operation, Sequence, validated
+from app.voice.order import Operation, Sequence, prepare_execution, validated
 
 
 def plan(op: str, value: str, text: str) -> dict:
@@ -41,7 +41,9 @@ def test_measurement_payload(text, metric, unit):
     ],
 )
 def test_ask_without_effects(op, value, text):
-    result = plan(op, value, text)
+    semantic = plan(op, value, text)
+    assert semantic["plan"] == [("capture", op)]
+    result = prepare_execution(semantic)
     assert result["intent"] == "clarify"
     assert not any(result[k] for k in ("tools", "plan", "steps", "choice"))
     assert short_reply(result, False) != short_reply(result, True)
@@ -57,4 +59,23 @@ def test_ask_without_effects(op, value, text):
     ],
 )
 def test_explicit_fields(op, value, text, expected):
-    assert plan(op, value, text)["tools"] == {op: expected}
+    semantic = plan(op, value, text)
+    assert prepare_execution(semantic)["tools"] == {op: expected}
+    if value == "skipped":
+        assert semantic["tools"][op]["status"] == "skipped"
+
+
+@pytest.mark.parametrize("text", ["media horita", "half an hour", "media hora", "30 minutes"])
+def test_half_hour_is_one_duration(text):
+    result = plan("snooze_dose", "30", text)
+    assert result["tools"]["snooze_dose"] == {"snooze_minutes": 30}
+    assert prepare_execution(result) == result
+
+
+def test_incomplete_batch_does_not_publish_partial_proposal():
+    semantic = plan("record_symptom", "tos", "Registra tos")
+    semantic["plan"].insert(0, ("capture", "record_water"))
+    semantic["tools"]["record_water"] = {"amount_ml": 250}
+    result = prepare_execution(semantic)
+    assert result["intent"] == "clarify"
+    assert result["plan"] == [] and result["tools"] == {}

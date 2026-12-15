@@ -2,10 +2,16 @@
 
 import re
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from app.tools.vita import VITA_READ_TOOL_NAMES
 from app.vita.actions import VITA_DESTINATIONS
+from app.vita.capture import (
+    MeasurementArguments,
+    PrnArguments,
+    ProtocolStepArguments,
+    SymptomArguments,
+)
 from app.vita.pilot import TARGETS, PilotPlan
 from app.vita.routing import normalize
 from app.voice.order_targets import BLOCKED_APPOINTMENTS, restricted_control
@@ -313,16 +319,17 @@ def slots(op: str, value: str, text: str = "") -> dict:
     if op == "snooze_dose":
         delays = {
             "15": r"(?:15|quince|fifteen)\s*(?:minutos|minutes|min)",
-            "30": r"(?:30|treinta|thirty)\s*(?:minutos|minutes|min)|media hora|half an hour",
+            "30": r"(?:30|treinta|thirty)\s*(?:minutos|minutes|min)"
+            r"|media hor(?:a|ita)|half an hour",
             "60": r"(?:60|sesenta|sixty)\s*(?:minutos|minutes|min)"
-            r"|(?:una|1) hora|(?:an|one|1) hour",
+            r"|(?:una|1) hora|(?<!half )(?:an|one|1) hour",
         }
         found = [k for k, pattern in delays.items() if re.search(rf"\b({pattern})\b", words)]
-        return {"snooze_minutes": int(value)} if found == [value] else {}
+        return {"snooze_minutes": int(found[0])} if len(found) == 1 else {}
     if not value:
         return {}
     if op == "record_medication_dose" and value in ("taken", "skipped", "omitted"):
-        return {"status": "omitted" if value == "skipped" else value}
+        return {"status": "skipped" if value == "omitted" else value}
     if op == "record_meal" and value in ("des", "alm", "mer", "cen"):
         return {"meal_code": value}
     key = {
@@ -356,6 +363,45 @@ CAPTURE_QUESTIONS = {
 }
 
 
+_CAPTURE_SCHEMAS = {
+    "record_measurement": MeasurementArguments,
+    "record_prn_dose": PrnArguments,
+    "complete_protocol_step": ProtocolStepArguments,
+    "record_symptom": SymptomArguments,
+}
+
+
+def prepare_execution(decision: dict) -> dict:
+    """Adapta la intención al contrato antes de proponer. No ejecuta lotes parciales."""
+    tools = dict(decision.get("tools", {}))
+    for kind, op in decision.get("plan", []):
+        if kind != "capture":
+            continue
+        fields = tools.get(op, {})
+        if op == "record_medication_dose" and fields.get("status") == "skipped":
+            tools[op] = {**fields, "status": "omitted"}
+        # La identidad y hora de la dosis se resuelven en el canal autenticado.
+        missing = op == "snooze_dose" and fields.get("snooze_minutes") not in (15, 30, 60)
+        if schema := _CAPTURE_SCHEMAS.get(op):
+            try:
+                schema.model_validate(fields)
+            except ValidationError:
+                missing = True
+        if missing:
+            return dict(
+                intent="clarify",
+                choice=None,
+                plan=[],
+                tools={},
+                steps=[],
+                screen=decision.get("screen", ""),
+                goal="",
+                field=op,
+                question=CAPTURE_QUESTIONS[op][0],
+            )
+    return {**decision, "tools": tools}
+
+
 def validated(order: Order | SemanticOrder, text: str, view: dict) -> dict:
     if not 1 <= len(order.steps) <= 5:
         raise ValueError("step_count")
@@ -382,18 +428,6 @@ def validated(order: Order | SemanticOrder, text: str, view: dict) -> dict:
             plan.append((kind, op))
             if kind == "capture":
                 tools[op] = slots(op, step.value, text)
-                if op in CAPTURE_QUESTIONS and (
-                    not tools[op] or (op == "record_measurement" and "metric_code" not in tools[op])
-                ):
-                    return dict(
-                        intent="clarify",
-                        choice=None,
-                        plan=[],
-                        tools={},
-                        steps=[],
-                        field=op,
-                        question=CAPTURE_QUESTIONS[op][0],
-                    )
             steps.append({"type": kind, "target": op})
             continue
         if isinstance(step, Goal):
