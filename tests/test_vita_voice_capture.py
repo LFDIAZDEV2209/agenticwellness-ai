@@ -75,7 +75,8 @@ async def test_rechazo_por_sesion_cerrada(rig, saved):  # noqa: F811
 @pytest.mark.parametrize(
     "change,code,reason",
     [
-        ("id", "invalid_ui_binding", "foreign_same_none"),
+        ("args", "invalid_ui_binding", "foreign_same_args"),
+        ("repeated", "ui_step_not_pending", "foreign_same_none"),
         ("pair", "invalid_ui_pair", None),
     ],
 )
@@ -83,8 +84,10 @@ async def test_retorno_de_pantalla_rechazado(rig, ui_call, saved, change, code, 
     request, call = await ui_call()
     await settle()
     saved.clear()
-    if change == "id":
-        call["id"] = "toolu_" + "S" * 24
+    # El proveedor cambia siempre el identificador: por sí solo no es un rechazo.
+    call["id"] = "toolu_" + "S" * 24
+    if change == "args":
+        call["function"]["arguments"] = '{"action":"read","ref":"z9"}'
     calls = [call, call] if change == "pair" else [call]
     request["messages"].extend(
         [
@@ -92,6 +95,8 @@ async def test_retorno_de_pantalla_rechazado(rig, ui_call, saved, change, code, 
             {"role": "tool", "content": OBSERVED, "tool_call_id": call["id"]},
         ]
     )
+    if change == "repeated":
+        rig.store.receipts[1].pending_step = None
     assert (await post(rig, request)).status_code == 200
     await settle()
     assert stages(saved[0]) == [("ui_return", code, reason)]
