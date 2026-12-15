@@ -207,9 +207,15 @@ def with_orders(spoken):
     return rows
 
 
-async def run(out, spoken=()):
+async def run(out, spoken=(), *, keyterms=None):
     out.mkdir(exist_ok=False, parents=True)
     sha = command("git", "rev-parse", "HEAD")
+    if keyterms is not None and (
+        spoken
+        or set(keyterms) != {"es", "en"}
+        or any(not 1 <= len(v) <= 50 for v in keyterms.values())
+    ):
+        raise ValueError("Vocabulario de sesión inválido")
     rows = with_orders(spoken)
     audio = list(synth(rows))
     reserve = sum(max(60, r["seconds"]) * max(RATE, 1) for r in rows) / 3600
@@ -233,6 +239,7 @@ async def run(out, spoken=()):
                     "model_id": "scribe_v2",
                     "language_code": r["lang"],
                     "tag_audio_events": "false",
+                    **({"keyterms": keyterms[r["lang"]]} if keyterms else {}),
                 },
                 files={"file": ("qa.wav", audio[r["id"]], "audio/wav")},
             )
@@ -254,6 +261,9 @@ async def run(out, spoken=()):
         for i in range(0, len(rows), 2):
             await asyncio.gather(*(recognize(r) for r in rows[i : i + 2]))
             metrics = report(rows[: min(200, i + 2)], sha)
+            if keyterms:
+                metrics["usd"] *= 1.20
+                metrics["keyterm_count"] = {k: len(v) for k, v in keyterms.items()}
             if spoken:
                 chain = rows[200 : i + 2]
                 duration = sum(r["seconds"] for r in chain)
