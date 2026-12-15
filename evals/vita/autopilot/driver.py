@@ -28,9 +28,12 @@ from .stack import API, APP, HIDDEN, ROOT, backend, clean_env, command
 from .web import script
 
 
-def _week_scroll(case, cmd, view):
-    """Solo el desplazamiento auxiliar, nunca el resultado del filtro."""
-    if (case.screen, case.op, case.target) != ("wellness-vitals", "tab", "Última semana"):
+def _auxiliary_scroll(case, cmd, view):
+    """Solo el desplazamiento auxiliar, nunca el resultado del gesto final."""
+    if (case.screen, case.op, case.target) not in {
+        ("wellness-vitals", "tab", "Última semana"),
+        ("protocol", "open", "Abrir detalle"),
+    }:
         return False
     if view.get("screen") != case.screen or cmd.get("value") != "down":
         return False
@@ -289,9 +292,9 @@ class Run:
             self.history.append((data["action"], data["result"]))
             view = data["result"]["view"]
             cmd = await self.infer(view["screen"])
-            if cmd and cmd["action"] == "scroll" and _week_scroll(self.case, cmd, view):
+            if cmd and cmd["action"] == "scroll" and _auxiliary_scroll(self.case, cmd, view):
                 # El navegador recoge otro snapshot, sin acreditar todavía el gesto final.
-                return {"seekWeek": cmd}
+                return {"seekControl": cmd}
             if cmd and cmd["action"] != "observe":
                 r["matched_ref"] = gesture_matches(self.case, cmd) and any(
                     n.get("ref") == cmd.get("ref") and eligible(self.case, n) for n in view["nodes"]

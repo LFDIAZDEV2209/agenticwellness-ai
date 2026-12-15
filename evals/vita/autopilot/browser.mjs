@@ -95,8 +95,11 @@
           }
           if(!cancelled && (!received||received.receiptId))await expect.poll(()=>metrics.acks.length,{timeout:9500}).toBe(cmd.steps.length);
         }else if(cmd.action){
+          const firstStep=page.locator(".pr-steps > li:first-child > button.pr-step-row:visible");
           let seeking=false;
           for(let j=0;j<15 && cmd?.action;j++){
+            const checkFirst=cmd.action==="tap" && await firstStep.count()===1 &&
+              await firstStep.getAttribute("aria-expanded")==="false";
             const before=await screen();
             const result=await page.evaluate(async action=>{
               const session=window.qaPilot;
@@ -104,10 +107,12 @@
               try{return await session.loop.invoke(action)}finally{clearInterval(timer)}
             },cmd);
             metrics.actions.push({action:cmd.action,status:result.status,before,after:await screen()});
+            if(checkFirst)metrics.firstOpened=await firstStep.count()===1 &&
+              await firstStep.getAttribute("aria-expanded")==="true";
             if(result.status!=="observed" && !(seeking && result.status==="changed"))break;
             cmd=await requestQA("resume",{id:task.id,action:cmd,result});
-            seeking=cmd?.seekWeek?.action==="scroll";
-            if(seeking)cmd=cmd.seekWeek;
+            seeking=cmd?.seekControl?.action==="scroll";
+            if(seeking)cmd=cmd.seekControl;
           }
         }else if(cmd.stop){
           await page.evaluate(()=>window.qaPilot.stop());
