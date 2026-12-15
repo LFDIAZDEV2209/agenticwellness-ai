@@ -66,7 +66,48 @@ _OBJECTS = {
     "reservations",
 }
 _VERBS = {verb: code for code, rule in BLOCKED_APPOINTMENTS.items() for verb in rule.verbs}
-_LABELS = {normalize(label) for rule in BLOCKED_APPOINTMENTS.values() for label in rule.labels}
+_PAIR = BlockedCapability(
+    ("Emparejar", "Pair", "Emparejar dispositivo", "Pair device", "Pair watch"),
+    (
+        "pair",
+        "empareja",
+        "emparejar",
+        "emparejame",
+        "vincula",
+        "vincular",
+        "conecta",
+        "conectar",
+        "connect",
+        "link",
+    ),
+)
+_BLOCKED = {**BLOCKED_APPOINTMENTS, "pair": _PAIR}
+_LABELS = {normalize(label) for rule in _BLOCKED.values() for label in rule.labels}
+_DEVICES = {
+    "watch",
+    "smartwatch",
+    "wearable",
+    "device",
+    "tracker",
+    "reloj",
+    "dispositivo",
+    "pulsera",
+    "manilla",
+}
+
+
+def blocked_mutation(text: str) -> str | None:
+    """Bloquea la vinculación explícita sin bloquear consultas de datos del reloj."""
+    words = re.findall(r"\w+", normalize(text))
+    for i, word in enumerate(words):
+        if word not in _PAIR.verbs:
+            continue
+        for token in words[i + 1 : i + 6]:
+            if token in {"y", "and", "luego", "then", "pero", "but"}:
+                break
+            if token in _DEVICES:
+                return "pair"
+    return blocked_appointment(text)
 
 
 def blocked_appointment(text: str) -> str | None:
@@ -102,7 +143,7 @@ def blocked_appointment(text: str) -> str | None:
 def restricted_control(node: dict) -> bool:
     capability = node.get("capability")
     name = node.get("name")
-    return (isinstance(capability, str) and capability in BLOCKED_APPOINTMENTS) or (
+    return (isinstance(capability, str) and capability in _BLOCKED) or (
         isinstance(name, str) and normalize(name.strip()) in _LABELS
     )
 

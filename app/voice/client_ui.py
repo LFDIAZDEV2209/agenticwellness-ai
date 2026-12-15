@@ -27,7 +27,7 @@ from app.voice.order import (
     Sequence,
     validated,
 )
-from app.voice.order_targets import blocked_appointment, restricted_control
+from app.voice.order_targets import blocked_mutation, restricted_control
 
 logger = logging.getLogger(__name__)
 MAX_STEPS = 15
@@ -246,7 +246,7 @@ def _pending_order(screen: str | dict, history: list) -> str:
 async def plan_order(text: str, screen: str | dict, history: list) -> dict:
     """Interfaz común de voz y evaluación. Propaga errores del proveedor y del contrato."""
     pending = _pending_order(screen, history)
-    if blocked_appointment(text) or (pending and blocked_appointment(f"{pending} {text}")):
+    if blocked_mutation(text) or (pending and blocked_mutation(f"{pending} {text}")):
         return {
             "intent": "blocked",
             "choice": None,
@@ -367,7 +367,7 @@ def short_reply(decision: dict, english: bool) -> str | None:
 
 async def choose(text, screen, history, *, reply=None, english=False):
     """Planificador sin herramientas de escritura, con salida estructurada y refs observadas."""
-    if history and blocked_appointment(text):
+    if history and blocked_mutation(text):
         return None
     view = {}
     if history:
