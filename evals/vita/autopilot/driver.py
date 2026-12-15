@@ -302,6 +302,19 @@ class Run:
                 r["failure"] = "asr_vacio"
                 return {}
             return await self.plan(data["screen"])
+        if op == "supplements" and self.case.target == "Ver suplementos":
+            from app.vita.contracts import MedicationsRecord
+            from app.voice.supplements import focused_supplements
+            from app.voice.supplements import summary as spoken
+
+            chain = [*self.history, (data["action"], data["result"])]
+            if r.get("matched_ref") and focused_supplements(chain):
+                record = MedicationsRecord.model_validate(self.api("medications"))
+                # El único suplemento de AutopilotFixture es Producto QA.
+                english = self.case.id.startswith("en-")
+                prefix = "Active supplements today" if english else "Suplementos activos hoy"
+                r["supplements_verified"] = spoken(record, english) == f"{prefix}: Producto QA."
+            return {}
         if op == "resume":
             self.history.append((data["action"], data["result"]))
             view = data["result"]["view"]

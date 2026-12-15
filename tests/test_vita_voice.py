@@ -1459,3 +1459,87 @@ def test_voice_prefix_holds_private_unsafe_and_partial_responses(scope, text):
     chunk = (AIMessageChunk(content=text), {"langgraph_node": "answer"})
     assert not prefix.feed(chunk, state, "Consulta")
     assert not list(prefix.tokens())
+
+@pytest.mark.parametrize("focused", [True, False])
+async def test_signed_supplement_read_uses_owner_only_after_focus(rig, focused):
+    from app.vita.contracts import MedicationsRecord, RecordReadResult
+    from app.voice import supplements
+
+    rig.store.record.version_id = "fixture"
+    rig.monkeypatch.setattr(get_settings(), "vita_elevenlabs_version_id", "fixture")
+    rig.monkeypatch.setattr(get_settings(), "vita_pilot_enabled", True)
+    rig.monkeypatch.setattr(
+        vita_voice, "pilot_context", AsyncMock(return_value={"screen": "home", "revision": 1})
+    )
+    record = MedicationsRecord.model_validate(
+        {
+            "asOf": "2026-11-18T09:00:00Z",
+            "timeZone": "America/Bogota",
+            "localDate": "2026-11-18",
+            "treatments": [
+                {
+                    "id": str(uuid.uuid4()),
+                    "name": name,
+                    "productType": kind,
+                    "dosage": 321,
+                    "unit": "mg",
+                    "route": "",
+                    "timeZone": "America/Bogota",
+                    "times": ["08:00"],
+                    "startDate": "2026-11-12",
+                    "endDate": None,
+                    "doses": [],
+                }
+                for name, kind in [("Omega 3", "supplement"), ("Otro", "medication")]
+            ],
+        }
+    )
+    read = AsyncMock(return_value=RecordReadResult(status="ok", data=record))
+    rig.monkeypatch.setattr(supplements, "read_record", read)
+    plan = {
+        "screen": "wellness-supplements",
+        "choice": None,
+        "intent": "ui",
+        "steps": [{"action": "tap", "goal": "list_supplements"}],
+        "goal": "list_supplements",
+    }
+    rig.monkeypatch.setattr(vita_voice.client_ui, "plan_order", AsyncMock(return_value=plan))
+    request = body(
+        "Qué suplementos tengo", tools=[{"type": "function", "function": {"name": "vita_ui"}}]
+    )
+    for i in range(2):
+        response = await post(rig, request)
+        assert response.status_code == 200
+        call = next(
+            json.loads(line[6:])["choices"][0]["delta"]["tool_calls"][0]
+            for line in response.text.splitlines()
+            if '"tool_calls":' in line
+        )
+        node = {
+            "role": "heading",
+            "risk": "free",
+            "name": "Ver suplementos",
+            "ref": f"r{i}",
+            "focused": bool(i and focused),
+        }
+        result = {
+            "status": "changed" if i else "observed",
+            "remaining": 14 - i,
+            "view": {"screen": "wellness-supplements", "nodes": [node]},
+        }
+        request["messages"].extend(
+            [
+                {"role": "assistant", "content": None, "tool_calls": [call]},
+                {"role": "tool", "content": json.dumps(result), "tool_call_id": call["id"]},
+            ]
+        )
+        read.assert_not_awaited()
+    final = await post(rig, request)
+    assert final.status_code == 200
+    if focused:
+        read.assert_awaited_once_with("medications", rig.store.record.user_id)
+        assert "Omega 3" in final.text
+        assert "Otro" not in final.text and "321 mg" not in final.text
+    else:
+        read.assert_not_awaited()
+        assert "Omega 3" not in final.text

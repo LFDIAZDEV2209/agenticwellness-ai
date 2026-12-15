@@ -32,7 +32,7 @@ from app.vita.client import VitaAccessError, read_catalog
 from app.vita.locking import ThreadBusyError
 from app.vita.pilot import pilot_context, pilot_exchange, pilot_steps
 from app.vita.runtime import resolve_turn
-from app.voice import client_ui, evidence
+from app.voice import client_ui, evidence, supplements
 from app.voice.context import verify_context
 from app.voice.delivery import VoiceSentenceEmitter, voice_turn_has_results
 from app.voice.input import compose_voice_input, pending_voice_order, recent_voice_data
@@ -290,6 +290,10 @@ async def completion(
                 await voice_store.check_current(admission)
                 response = await deliver(admission, args)
             else:
+                if supplements.focused_supplements(ui_history):
+                    await voice_store.check_current(admission)
+                    reply["text"] = await supplements.supplement_reply(record.user_id, lang == "en")
+                    await voice_store.check_current(admission)
                 response = await deliver(await voice_store.promote_control(admission))
             async with aclosing(response.body_iterator) as stream:
                 async for chunk in stream:
