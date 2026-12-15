@@ -22,6 +22,27 @@ MOVE = {"type": "navigate", "target": "wellness-exercise"}
 DEST = {"type": "navigate", "destination": "wellness-exercise"}
 
 
+def test_voice_batch_requires_capability_unique_tokens_and_complete_ordinary_set():
+    kinds = ["record_meal", "record_water", "record_measurement"]
+    steps = [{"type": "capture", "target": name} for name in kinds]
+    actions = [
+        {"type": "capture_proposal", "kind": k, "proposalId": k,
+         "requiresAdditionalConfirmation": False} for k in kinds
+    ]
+    turn = [emit([*steps, MOVE])]
+    assert not pilot.pilot_steps(turn, actions, "voice")
+    assert not pilot.pilot_steps(turn, actions, "text", batch=True)
+    assert not pilot.pilot_steps(turn, actions[:2], "voice", batch=True)
+    result = pilot.pilot_steps(turn, list(reversed(actions)), "voice", batch=True)
+    assert result == [*actions, DEST]
+    actions[0]["requiresAdditionalConfirmation"] = True
+    assert not pilot.pilot_steps(turn, actions, "voice", batch=True)
+    actions[0].update(requiresAdditionalConfirmation=False, proposalId=kinds[1])
+    assert not pilot.pilot_steps(turn, actions, "voice", batch=True)
+    with pytest.raises(ValidationError):
+        emit([steps[0], MOVE, steps[1]])
+
+
 @pytest.mark.parametrize("channel", ["text", "voice"])
 @pytest.mark.parametrize("destination", VITA_DESTINATIONS)
 def test_explicit_destination(channel, destination):

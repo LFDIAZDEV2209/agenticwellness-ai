@@ -38,8 +38,12 @@ class PilotPlan(BaseModel):
 
     @model_validator(mode="after")
     def individual(self) -> "PilotPlan":
-        if sum(step.type == "capture" for step in self.steps) > 1:
-            raise ValueError("Cada escritura requiere una decisión individual")
+        captures = [step for step in self.steps if step.type == "capture"]
+        if len(captures) > 1 and (
+            captures != self.steps[:len(captures)]
+            or len({s.target for s in captures}) != len(captures)
+        ):
+            raise ValueError("El lote requiere propuestas distintas antes de navegar")
         return self
 
 
@@ -63,8 +67,10 @@ def enabled(config: dict, channel: str) -> bool:
     )
 
 
-def pilot_steps(turn: list, actions: list[dict[str, Any]], channel: str) -> list[dict[str, Any]]:
-    """Vincula una referencia de captura con el único artefacto real de este turno."""
+def pilot_steps(
+    turn: list, actions: list[dict[str, Any]], channel: str, *, batch: bool = False
+) -> list[dict[str, Any]]:
+    """Vincula cada paso a su propuesta de este turno, solo en clientes compatibles."""
     if channel not in {"voice", "text"} or any(
         a.get("type") not in {"navigate", "capture_proposal"} for a in actions
     ):
@@ -77,12 +83,22 @@ def pilot_steps(turn: list, actions: list[dict[str, Any]], channel: str) -> list
     except ValidationError:
         return []
     captures = [a for a in actions if a.get("type") == "capture_proposal"]
+    if len(captures) > 1:
+        if not batch or channel != "voice" or any(
+            a.get("requiresAdditionalConfirmation") is not False or not a.get("proposalId")
+            for a in captures
+        ):
+            return []
+        if len({a["proposalId"] for a in captures}) != len(captures):
+            return []
     result = []
     for step in plan.steps:
         if step.type == "capture":
-            if len(captures) != 1 or captures[0].get("kind") != step.target:
+            match = [a for a in captures if a.get("kind") == step.target]
+            if len(match) != 1:
                 return []
-            result.append(captures.pop())
+            captures.remove(match[0])
+            result.append(match[0])
         elif step.type == "navigate":
             result.append({"type": "navigate", "destination": step.target})
         else:
@@ -115,6 +131,8 @@ async def pilot_context(user_id: str, session: str) -> dict[str, Any] | None:
         and context["revision"] >= 0
     ):
         result = {"screen": context["screen"], "revision": context["revision"]}
+        if context.get("supportsBatch") is True:
+            result["batch"] = True
         ready = context.get("ready")
         if isinstance(ready, str) and re.fullmatch("[a-f0-9]{64}", ready):
             result["ready"] = ready

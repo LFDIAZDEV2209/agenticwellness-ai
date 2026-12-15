@@ -558,6 +558,19 @@ async def confirm_capture(
     if configurable.get("pilot_required") or any(p.get("pilot_session") for p in proposals):
         from hashlib import sha256
 
+        if len(proposals) > 1 and configurable.get("pilot_batch") and channel == "vita_voice":
+            # El único escritor del lote es el dispositivo, también cuando el titular dice sí.
+            # No lanzar una segunda serie de confirmaciones en paralelo desde el modelo.
+            if any(
+                not p.get("pilot_session")
+                or p["pilot_session"] != configurable.get("voice_session_id")
+                for p in proposals
+            ):
+                return _failure("vita_capture_turn_mismatch")
+            return _result({
+                "status": "device_receipts_required", "saved": False,
+                "message": "El dispositivo verifica cada recibo. No anuncies registros guardados.",
+            })
         if len(proposals) != 1:
             return _failure("vita_capture_individual_confirmation_required")
         proposal = proposals[0]

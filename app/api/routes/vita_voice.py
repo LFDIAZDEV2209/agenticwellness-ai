@@ -449,6 +449,7 @@ async def completion(
             if pilot:
                 config["configurable"]["pilot_screen"] = pilot["screen"]
                 config["configurable"]["pilot_ready"] = pilot.get("ready")
+                config["configurable"]["pilot_batch"] = pilot.get("batch") is True
         graph = AdmittedVoiceGraph(
             turn.graph, voice_store, admission, wait_timeout=settings.vita_turn_timeout
         )
@@ -511,6 +512,7 @@ async def completion(
                         state.get("messages", [])[state.get("turn_start_index", 0):],
                         _public_actions(state, request.language),
                         "voice",
+                        batch=pilot.get("batch") is True,
                     )
                     if steps:
                         await pilot_exchange("publish", record.user_id, {
