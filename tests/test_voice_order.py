@@ -77,3 +77,15 @@ def test_visible_labels_after_provider_privacy(monkeypatch):
     body = model._get_request_payload([HumanMessage(content=json.dumps(projection))])
     data = body["messages"][0]["content"]
     assert "Ver pendientes" in data and "private" not in data and "user@example.com" not in data
+
+
+def test_blocked_has_no_ref():
+    projection = client_ui.control_view(
+        {
+            "nodes": [
+                {"risk": "blocked", "ref": "hidden", "name": "Teléfono", "value": "private"},
+                {"risk": "blocked", "ref": "hidden", "name": "Persona privada"},
+            ]
+        }
+    )
+    assert projection == {"controls": [], "restricciones": ["Teléfono"]}

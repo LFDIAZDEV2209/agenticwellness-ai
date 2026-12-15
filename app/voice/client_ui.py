@@ -16,7 +16,7 @@ from app.safety.provider_privacy import redact_text
 from app.safety.vita_delivery import protected_input_reason
 from app.vita.routing import capture_query
 from app.voice.language import latest_user_index
-from app.voice.order import SYSTEM, Order, validated
+from app.voice.order import RESTRICTIONS, SYSTEM, Order, validated
 
 logger = logging.getLogger(__name__)
 MAX_STEPS = 15
@@ -106,10 +106,15 @@ def chain(messages, binding=None):
 def control_view(view: dict) -> dict:
     """Proyecta semántica de interfaz. Omite identificadores, texto privado y valores."""
     controls = []
+    restricted = []
     for node in view.get("nodes", []):
-        if not isinstance(node, dict) or node.get("dataOnly") or node.get("risk") == "blocked":
+        if not isinstance(node, dict) or node.get("dataOnly"):
             continue
         label = node.get("name", "")
+        if node.get("risk") == "blocked":
+            if isinstance(label, str) and label in RESTRICTIONS:
+                restricted.append(label)
+            continue
         if not isinstance(label, str) or label in ("[contenido externo]", "[restringido]"):
             continue
         controls.append(
@@ -120,7 +125,7 @@ def control_view(view: dict) -> dict:
                 "label": redact_text(label[:52]),
             }
         )
-    result = {"controls": controls}
+    result = {"controls": controls, "restricciones": restricted}
     context = view.get("contextDataOnly")
     if isinstance(context, str):
         result["contextDataOnly"] = redact_text(context[:384])
