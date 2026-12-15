@@ -16,7 +16,7 @@ from app.safety.provider_privacy import redact_text
 from app.safety.vita_delivery import protected_input_reason
 from app.vita.routing import capture_query
 from app.voice.language import latest_user_index
-from app.voice.order import RESTRICTIONS, SYSTEM, Order, validated
+from app.voice.order import BLOCK_CODES, RESTRICTIONS, SYSTEM, Order, validated
 
 logger = logging.getLogger(__name__)
 MAX_STEPS = 15
@@ -108,12 +108,17 @@ def control_view(view: dict) -> dict:
     controls = []
     restricted = []
     for node in view.get("nodes", []):
-        if not isinstance(node, dict) or node.get("dataOnly"):
+        if not isinstance(node, dict):
             continue
         label = node.get("name", "")
         if node.get("risk") == "blocked":
-            if isinstance(label, str) and label in RESTRICTIONS:
+            code = node.get("capability")
+            if isinstance(code, str) and code in BLOCK_CODES:
+                restricted.append(code.replace("_", " "))
+            elif not node.get("dataOnly") and isinstance(label, str) and label in RESTRICTIONS:
                 restricted.append(label)
+            continue
+        if node.get("dataOnly"):
             continue
         if not isinstance(label, str) or label in ("[contenido externo]", "[restringido]"):
             continue

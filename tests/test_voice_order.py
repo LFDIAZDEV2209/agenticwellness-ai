@@ -89,3 +89,21 @@ def test_blocked_has_no_ref():
         }
     )
     assert projection == {"controls": [], "restricciones": ["Teléfono"]}
+
+
+def test_masked_device_capability():
+    projection = client_ui.control_view(
+        {
+            "nodes": [
+                {
+                    "risk": "blocked",
+                    "ref": "hidden",
+                    "name": "[restringido]",
+                    "capability": "phone",
+                },
+                {"risk": "blocked", "ref": "hidden", "capability": "private"},
+                {"risk": "confirm", "ref": "external", "name": "Publicar", "dataOnly": True},
+            ]
+        }
+    )
+    assert projection == {"controls": [], "restricciones": ["phone"]}
