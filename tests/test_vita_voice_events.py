@@ -95,8 +95,8 @@ def test_motivo_sin_catalogar_no_pierde_el_fallo_ni_guarda_el_valor():
 @pytest.mark.parametrize(
     "code,reason,kept",
     [
-        ("invalid_ui_binding", "foreign_same_none", "foreign_same_none"),
-        ("invalid_ui_binding", "own_changed_prefix", "own_changed_prefix"),
+        ("invalid_ui_binding", "foreign_same_args", "foreign_same_args"),
+        ("ui_step_not_pending", "cut_changed_prefix", "cut_changed_prefix"),
         ("invalid_ui_binding", PHRASE, "unknown"),
         ("invalid_ui_pair", None, None),
     ],

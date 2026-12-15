@@ -25,7 +25,7 @@ from app.voice.context import sign_context
 from app.voice.store import VitaVoiceSession, VitaVoiceTurn
 from tests.test_vita_history_postgres import isolated_test_url
 
-PREVIOUS, REVISION = "aba01c5ed918", "c4e81b7d2f90"
+PREVIOUS, REVISION = "d7a3f19c62be", "c4e81b7d2f90"
 URL = "/internal/vita/observability/events"
 SECRET = "s" * 32
 PHRASE = "me duele la cabeza desde ayer"

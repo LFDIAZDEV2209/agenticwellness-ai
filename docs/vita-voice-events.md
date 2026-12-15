@@ -47,15 +47,15 @@ El proveedor reintenta y el teléfono puede reenviar. Hay dos protecciones:
 
 Cuando el proveedor devuelve el resultado de `vita_ui` y no pasa la comprobación, la IA responde 200 y pide repetir la orden. El proxy lo ve como `completed`: solo la etapa `ui_return` muestra el fallo.
 
-El código es el de `vita_ui_return_invalid`: `invalid_ui_binding` (la firma no casa), `invalid_ui_call`, `invalid_ui_history`, `invalid_ui_json`, `invalid_ui_pair` o `invalid_ui_payload`. Con `invalid_ui_binding`, `reason` une tres datos del diagnóstico, en este orden:
+El código es el de `vita_ui_return_invalid`: `invalid_ui_binding` (la firma no casa), `invalid_ui_call`, `invalid_ui_history`, `invalid_ui_json`, `invalid_ui_pair`, `invalid_ui_payload` o `ui_step_not_pending` (no había un paso esperando respuesta). Con `invalid_ui_binding` y `ui_step_not_pending`, `reason` une tres datos del diagnóstico, en este orden:
 
 | Dato | Valores |
 | --- | --- |
-| Identificador de la llamada | `own` (formato nuestro), `foreign` |
+| Identificador de la llamada | `own` (el emitido), `cut` (el emitido, recortado), `foreign` |
 | Historial respecto al turno admitido | `same`, `changed`, `unknown` |
-| Cambio que explica el rechazo | `prefix`, `args`, `both`, `none` |
+| Cambio que explica el rechazo | `prefix`, `args`, `none` |
 
-Por ejemplo, `foreign_same_none`: el proveedor cambió el identificador. Si el retorno no se puede leer, `unreadable`. El paso, la longitud y la forma de los argumentos siguen solo en el log.
+El identificador es solo diagnóstico: el proveedor lo cambia siempre y no decide el rechazo. Por ejemplo, `foreign_same_args`: volvió con otro identificador y otros argumentos. Si el retorno no se puede leer, `unreadable`. El paso, la longitud y la forma de los argumentos siguen solo en el log.
 
 ### Eventos perdidos
 
