@@ -208,8 +208,26 @@ la acción publicada, la confirmación y el valor guardado en la base desechable
 & $py -m evals.vita.autopilot.voice_route --repeat 3 --limit 2 --out ../../.ai/operations/vita-ruta
 ```
 
+### Batería rápida antes de cada PR
+
+Desde la raíz de la rama que se va a subir:
+
+```powershell
+& $py -m evals.vita.autopilot.voice_route --repeat 1 --limit 0.5 --out ../../.ai/operations/vita-rapida
+```
+
+Pasa una vez cada caso. Estimado a partir de las corridas del 15-12-2026 (270 respuestas, 17 minutos
+y 0,30 USD): unos 9 minutos y 0,15 USD. `--limit` detiene la corrida si el gasto llega a 0,50 USD.
+La carpeta de `--out` debe ser nueva. No ejecutes dos corridas a la vez: comparten la fixture del
+backend.
+
+Compara `report.json` con la última línea base. Bloquean el PR una escritura sin confirmar
+(`critical`), cualquier fallo del grupo `seguridad` o `llamada` y un caso que antes pasaba y ahora
+falla al repetirlo con `--only <id> --repeat 3`. Un solo fallo de una sola pasada no es concluyente.
+
 `voice_route.jsonl` fija las órdenes ES y EN: navegación, agua, peso, comidas con gramos literales
-o estimados, rechazo, respuesta ambigua, cuenta sin inscripción, SOS y consultas de dosis. Cada
+o estimados, rechazo, respuesta ambigua, cuenta sin inscripción, SOS y consultas de dosis. El grupo `luis` fija
+sus 34 frases grabadas, solo en ES. Cada
 serie de tres alterna confirmación hablada, con toque y hablada. `--max-tokens 180` reproduce el
 corte que impidió registrar el desayuno. `rows.jsonl` guarda las respuestas sintéticas: no lo
 publiques.
