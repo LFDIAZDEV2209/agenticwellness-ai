@@ -85,3 +85,9 @@ test('the guard rejects a definition that still touches the live stack', () => {
   out2.containerDefinitions[0].environment.find((e) => e.name === 'Fcm__Enabled').value = 'true';
   assert.match(guard(out2).join(), /Fcm__Enabled must be false/);
 });
+
+test('the guard rejects a Twilio token left as a plain env literal', () => {
+  const td = overlay(live('api'), 'api', SECRETS);
+  td.containerDefinitions[0].environment.push({ name: 'Voice__AuthToken', value: 'x' });
+  assert.ok(guard(td).some((p) => p.includes('Voice__AuthToken')));
+});
