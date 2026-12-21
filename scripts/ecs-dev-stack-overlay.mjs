@@ -90,6 +90,8 @@ export function guard(td) {
     if (k in env && env[k] !== want) problems.push(`${k} must be ${want}`);
   }
   for (const [k, v] of Object.entries(VOICE_ENV)) if (k in env && env[k] !== v) problems.push(`${k} must be the dev voice agent`);
+  // The live Twilio token must never travel as a plain env literal into dev (it is a secret reference there, with a placeholder value).
+  if ('Voice__AuthToken' in env) problems.push('Voice__AuthToken must be a secret reference, not an env literal');
   if (!td.family.startsWith(`${DEV.prefix}-`)) problems.push(`family ${td.family} is not a dev family`);
   return problems;
 }
