@@ -2,7 +2,7 @@ name: Deploy AI Service
 
 on:
   push:
-    branches: [dev]
+    branches: [dev, main]
     paths:
       - "**"
   workflow_dispatch:
@@ -12,15 +12,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-ai-dev
+  group: deploy-ai-${{ github.ref_name }}
   cancel-in-progress: false
 
 env:
   AWS_REGION: us-east-2
   ECR_REGISTRY: 933629770820.dkr.ecr.us-east-2.amazonaws.com
   ECR_REPOSITORY: cooppadresd-ai
-  ECS_CLUSTER: agenticwellness-cluster
-  ECS_SERVICE: agenticwellness-ai
+  # main = stack vivo (el de la revisión de Apple / producción); dev = copia aislada de desarrollo.
+  ECS_CLUSTER: ${{ github.ref_name == 'main' && 'agenticwellness-cluster' || 'agenticwellness-dev-cluster' }}
+  ECS_SERVICE: ${{ github.ref_name == 'main' && 'agenticwellness-ai' || 'agenticwellness-dev-ai' }}
+  STACK: ${{ github.ref_name == 'main' && 'agenticwellness' || 'agenticwellness-dev' }}
 
 jobs:
   test:
@@ -64,6 +66,9 @@ jobs:
           pip install --upgrade pip
           pip install -r requirements-prod.txt pytest pytest-asyncio httpx ruff
 
+      - name: Probar el overlay del stack de desarrollo
+        run: node --test scripts/ecs-dev-stack-overlay.test.mjs
+
       - name: Lint (ruff)
         run: ruff check .
 
@@ -89,7 +94,7 @@ jobs:
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::933629770820:role/cooppadresd-gha-ai
+          role-to-assume: ${{ github.ref_name == 'main' && 'arn:aws:iam::933629770820:role/cooppadresd-gha-ai' || 'arn:aws:iam::933629770820:role/agenticwellness-dev-gha-deploy' }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Login ECR
@@ -180,6 +185,14 @@ jobs:
             ]) |
             del(.status, .compatibilities, .taskDefinitionArn, .revision, .registeredAt, .registeredBy, .requiresAttributes)
           ')
+          # Dev: este job inyecta el agente de voz real, VITA_VOICE_ENABLED=true y los ARN de secretos del stack vivo. El overlay los
+          # re-apunta al stack de desarrollo, apaga voz y efectos salientes, y falla si queda algo del stack de revisión.
+          if [ "${{ env.STACK }}" != "agenticwellness" ]; then
+            DEV_SECRET_MAP=$(aws secretsmanager list-secrets --region "${{ env.AWS_REGION }}" \
+              --filters Key=name,Values=${{ env.STACK }}/ --query 'SecretList[].[Name,ARN]' --output json)
+            export DEV_SECRET_MAP
+            NEW_TASK_DEF_JSON=$(node scripts/ecs-dev-stack-overlay.mjs --service ai <<< "$NEW_TASK_DEF_JSON")
+          fi
           REGISTERED=$(aws ecs register-task-definition --cli-input-json "$NEW_TASK_DEF_JSON" --region "${{ env.AWS_REGION }}")
           echo "arn=$(echo "$REGISTERED" | jq -r '.taskDefinition.taskDefinitionArn')" >> "$GITHUB_OUTPUT"
 
