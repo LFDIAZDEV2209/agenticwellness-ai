@@ -2,7 +2,7 @@ name: OIDC Test
 
 on:
   push:
-    branches: [dev]
+    branches: [dev, main]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +18,8 @@ jobs:
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::933629770820:role/cooppadresd-gha-ai
+          # main = stack vivo; dev = stack de dev (los roles vivos solo confian en main).
+          role-to-assume: ${{ github.ref_name == 'main' && 'arn:aws:iam::933629770820:role/cooppadresd-gha-ai' || 'arn:aws:iam::933629770820:role/agenticwellness-dev-gha-deploy' }}
           aws-region: us-east-2
 
       - name: Verify identity
