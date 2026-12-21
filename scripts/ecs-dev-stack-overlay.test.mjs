@@ -21,7 +21,7 @@ const live = (svc) => ({
       { name: 'Vita__VoiceProxyEnabled', value: 'true' }, { name: 'Fcm__Enabled', value: 'true' }, { name: 'WHATSAPP_ENABLED', value: '1' },
       { name: 'Medications__DemoRemindersOnly', value: 'true' }, { name: 'Email__Provider', value: 'Smtp' },
       { name: 'Email__PasswordResetTransport', value: 'Ses' }, { name: 'PaidActivationDemo__Enabled', value: 'true' },
-      { name: 'VITA_ELEVENLABS_AGENT_ID', value: 'agent_5501m7dgvbpff26b1nk5s73qx4kf' }, { name: 'VITA_VOICE_ENABLED', value: 'true' },
+      { name: 'VITA_ELEVENLABS_AGENT_ID', value: 'agent_5501m7dgvbpff26b1nk5s73qx4kf' }, { name: 'VITA_ELEVENLABS_VERSION_ID', value: 'agtvrsn_8101m9vey64tfsvt0f33smynnbsq' }, { name: 'VITA_VOICE_ENABLED', value: 'true' },
     ],
     secrets: [
       { name: 'ConnectionStrings__DefaultConnection', valueFrom: 'arn:aws:secretsmanager:us-east-2:933629770820:secret:cooppadresd/postgres-connection-CbXGY6' },
@@ -53,10 +53,10 @@ test('overlay re-points everything and the guard passes', () => {
   assert.equal(out.containerDefinitions[0].logConfiguration.options['awslogs-group'], '/ecs/agenticwellness-dev-api');
 });
 
-test('every outbound side effect is forced off, voice agent ids dropped', () => {
+test('side effects are forced off; in-app voice stays on but only against the dev agent', () => {
   const env = envOf(overlay(live('api'), 'api', SECRETS));
-  for (const [k, v] of Object.entries({ Vita__VoiceProxyEnabled: 'false', Fcm__Enabled: 'false', WHATSAPP_ENABLED: '0', Medications__DemoRemindersOnly: 'false', VITA_VOICE_ENABLED: 'false', Email__Provider: 'Log' })) assert.equal(env[k], v, k);
-  assert.equal('VITA_ELEVENLABS_AGENT_ID' in env, false);
+  for (const [k, v] of Object.entries({ Fcm__Enabled: 'false', WHATSAPP_ENABLED: '0', Medications__DemoRemindersOnly: 'false', Email__Provider: 'Log', Vita__VoiceProxyEnabled: 'true', VITA_VOICE_ENABLED: 'true', VITA_ELEVENLABS_AGENT_ID: DEV.voiceAgentId, VITA_ELEVENLABS_VERSION_ID: DEV.voiceVersionId })) assert.equal(env[k], v, k);
+  assert.deepEqual(guard(overlay(live('api'), 'api', SECRETS)), []);
   assert.equal('Email__PasswordResetTransport' in env, false);
   assert.equal('PaidActivationDemo__Enabled' in env, false);
 });
