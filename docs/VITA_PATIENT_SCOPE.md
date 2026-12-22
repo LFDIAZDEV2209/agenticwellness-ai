@@ -101,9 +101,9 @@ ES/EN y selecciona una versión inmutable publicada. La configuración requerida
 
 Antes de emitir cada credencial, el servicio lee la **misma versión exacta** con
 GET, comprueba agente/version_id, idioma y el par exacto de prompt y saludo de
-`patient_voice_identities(language)`. El par actualizado usa Agentic Wellness IA.
-Durante la actualización de la versión fijada, el par publicado anterior sigue
-siendo válido en su totalidad. Publicar y fijar una versión con la marca nueva
+`patient_voice_identities(language)`. El par vigente usa la marca Vita by Antares.
+Durante la actualización de la versión fijada, los pares publicados anteriores
+(Agentic Wellness IA y la variante Copp Adresd) siguen siendo válidos en su totalidad. Publicar y fijar una versión con la marca nueva
 requiere la aprobación habitual del proveedor y de la configuración.
 También exige autenticación y rechaza overrides del cliente, presets de idioma,
 KB/RAG, MCP nativo, herramientas inline/de servidor, procedimientos, workflows o

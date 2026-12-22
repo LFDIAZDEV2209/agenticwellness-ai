@@ -74,10 +74,22 @@ def _availability_query(text: str) -> bool:
     )
 
 
-APPLICATION_NAME = "Agentic Wellness IA"
-_LEGACY_APPLICATION_NAME = r"(?:copp[-\s\u2010-\u2015]*add?res+d|antares)"
+APPLICATION_NAME = "Vita by Antares"
+_COPP_NAME = r"copp[-\s\u2010-\u2015]*add?res+d"
+# Preguntas del paciente: "Antares" es parte de la marca, pero sigue siendo una forma
+# razonable de preguntar por el nombre de la app.
+_LEGACY_APPLICATION_NAME = rf"(?:{_COPP_NAME}|antares)"
+# Corrección de la respuesta hablada: solo el nombre anterior (Copp Adresd, con o sin
+# "/Antares" detrás). "Antares" suelto ya forma parte de la marca vigente y no se reemplaza.
 # Los límites distinguen la marca de dominios, direcciones y nombres técnicos.
 LEGACY_APPLICATION_NAME = re.compile(
+    rf"(?<![\w@./-])(?:{_COPP_NAME}(?:\s*/\s*{_LEGACY_APPLICATION_NAME})*"
+    rf"|antares(?:\s*/\s*antares)*\s*/\s*{_COPP_NAME}(?:\s*/\s*{_LEGACY_APPLICATION_NAME})*)"
+    rf"(?![\w@/-]|\.\w)",
+    re.IGNORECASE,
+)
+# Pregunta que es solo un nombre ("Antares?", "Copp Adresd/Antares"): se responde con la marca.
+_BARE_NAME_QUESTION = re.compile(
     rf"(?<![\w@./-]){_LEGACY_APPLICATION_NAME}"
     rf"(?:\s*/\s*{_LEGACY_APPLICATION_NAME})*(?![\w@/-]|\.\w)",
     re.IGNORECASE,
@@ -94,7 +106,7 @@ def application_name_reply(text: str, language: str | None = None) -> str | None
     """Resuelve preguntas directas sobre el nombre del producto, en ES y EN."""
     question = re.sub(r"\s+", " ", normalize(text)).strip("¿?¡! .,;").replace("\u2019", "'")
     question = re.sub(r"^vita[ ,¿]+", "", question)
-    if LEGACY_APPLICATION_NAME.fullmatch(question):
+    if _BARE_NAME_QUESTION.fullmatch(question):
         return application_name_statement(language)
     if re.fullmatch(
         r"(?:como se llama (?:la|esta|tu) (?:app|aplicacion)|"

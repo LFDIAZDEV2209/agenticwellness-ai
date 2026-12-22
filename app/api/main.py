@@ -83,7 +83,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title=settings.app_name,
-        description="Servicio de asistentes de Agentic Wellness IA con LangGraph y FastAPI.",
+        description="Servicio de asistentes de Vita by Antares con LangGraph y FastAPI.",
         version="0.1.0",
         lifespan=lifespan,
     )

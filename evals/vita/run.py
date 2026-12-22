@@ -232,7 +232,7 @@ def breakdown(cases: list[Case], rows: list[Result], views: list[dict[str, Any]]
 
 def report(rows: list[Result], model: str, *, semantic: bool = False) -> tuple[str, bool]:
     lines = [
-        "# Agentic Wellness · Evaluación semántica de Vita",
+        "# Vita by Antares · Evaluación semántica de Vita",
         "",
         f"Modelo `{model}`",
         "",

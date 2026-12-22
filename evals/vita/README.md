@@ -1,4 +1,4 @@
-# Agentic Wellness · Vita C1
+# Vita by Antares · Vita C1
 
 [Vita Autopilot QA](autopilot/README.md) reúne el reconocimiento de audio, la
 ejecución local en Antares y el diagnóstico de fallos por tarea.

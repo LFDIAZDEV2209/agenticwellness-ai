@@ -915,24 +915,24 @@ async def test_transient_failure_before_speaking_is_audible(rig, ui_call, langua
 @pytest.mark.parametrize(
     ("language", "utterance", "answer"),
     [
-        ("es", "¿Cómo se llama la aplicación?", "La aplicación se llama Agentic Wellness IA."),
-        ("es", "Vita, ¿cómo se llama esta app?", "La aplicación se llama Agentic Wellness IA."),
+        ("es", "¿Cómo se llama la aplicación?", "La aplicación se llama Vita by Antares."),
+        ("es", "Vita, ¿cómo se llama esta app?", "La aplicación se llama Vita by Antares."),
         (
             "es",
             "¿Esta app sigue siendo COPP-ADRESD?",
-            "La aplicación se llama Agentic Wellness IA.",
+            "La aplicación se llama Vita by Antares.",
         ),
         (
             "es",
             "¿Estoy usando la app de CoppAdressd?",
-            "La aplicación se llama Agentic Wellness IA.",
+            "La aplicación se llama Vita by Antares.",
         ),
-        ("es", "¿Estoy usando ANTARES?", "La aplicación se llama Agentic Wellness IA."),
-        ("es", "CoppAdressd", "La aplicación se llama Agentic Wellness IA."),
-        ("en", "What's this app called?", "The app is called Agentic Wellness IA."),
-        ("en", "ANTARES?", "The app is called Agentic Wellness IA."),
-        ("en", "Is this app still called COPP ADRESD?", "The app is called Agentic Wellness IA."),
-        ("en", "Is this ANTARES?", "The app is called Agentic Wellness IA."),
+        ("es", "¿Estoy usando ANTARES?", "La aplicación se llama Vita by Antares."),
+        ("es", "CoppAdressd", "La aplicación se llama Vita by Antares."),
+        ("en", "What's this app called?", "The app is called Vita by Antares."),
+        ("en", "ANTARES?", "The app is called Vita by Antares."),
+        ("en", "Is this app still called COPP ADRESD?", "The app is called Vita by Antares."),
+        ("en", "Is this ANTARES?", "The app is called Vita by Antares."),
     ],
 )
 async def test_voice_returns_official_application_name(rig, language, utterance, answer):
@@ -962,7 +962,7 @@ async def test_voice_corrects_legacy_name_before_answering_the_question(rig):
         if line.startswith("data: {")
     ]
     assert "".join(delta.get("content", "") for delta in deltas) == (
-        "La aplicación se llama Agentic Wellness IA. Puedes abrir tu plan desde Inicio."
+        "La aplicación se llama Vita by Antares. Puedes abrir tu plan desde Inicio."
     )
     assert rig.model.prompts
 

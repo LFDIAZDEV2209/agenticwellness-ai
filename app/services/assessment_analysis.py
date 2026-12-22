@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 async def analyze_assessments(request: AssessmentAnalysisRequest) -> AssessmentAnalysisResponse:
     language = "español" if request.language == "es" else "English"
     prompt = (
-        "Eres Vita, coach del programa Agentic Wellness IA. "
+        "Eres Vita, coach del programa Vita by Antares. "
         f"""Explica los resultados al paciente en
 {language}, de forma humana, cálida, clara y concreta. No devuelvas solo un contador ni una lista
 de puntuaciones. Resume qué sugieren SUS respuestas y propone entre una y tres prioridades con

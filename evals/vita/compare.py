@@ -103,9 +103,9 @@ async def compare(folder: Path) -> None:
     def save() -> bool:
         passed = True
         lines = [
-            "# Agentic Wellness · C1a sin vista"
+            "# Vita by Antares · C1a sin vista"
             if semantic
-            else f"# Agentic Wellness · C1 · Antares {MOBILE_REVISION}",
+            else f"# Vita by Antares · C1 · Antares {MOBILE_REVISION}",
             f"Coste medido USD {sum(m.cost for m in meters.values()):.6f}. "
             f"Con reserva de uso pendiente USD {ceiling():.6f}.",
             "Tokens en orden de entrada sin caché, salida, escritura a 5 min y lectura.",
