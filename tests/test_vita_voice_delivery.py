@@ -166,7 +166,7 @@ def test_brand_is_corrected_in_streamed_and_replayed_voice():
     language = "es"
     fragments = ["Soy Vita de Copp", "\u2013Ad", "resd/ANTARES. ", "Te puedo orientar."]
     raw = "".join(fragments)
-    expected = "Soy Vita de Agentic Wellness IA. Te puedo orientar."
+    expected = "Soy Vita de Vita by Antares. Te puedo orientar."
     emitter = VoiceSentenceEmitter(language)
     saved = format_voice_answer(raw, language=language, has_results=False)
     assert saved == expected
@@ -177,18 +177,31 @@ def test_brand_is_corrected_in_streamed_and_replayed_voice():
 
 
 def test_brand_correction_preserves_technical_identifiers():
-    raw = "El contacto es info@coppadresd.com. La aplicación se llama ANTARES."
-    expected = "El contacto es info@coppadresd.com. La aplicación se llama Agentic Wellness IA."
+    raw = "El contacto es info@coppadresd.com. La aplicación se llama Copp Adresd."
+    expected = "El contacto es info@coppadresd.com. La aplicación se llama Vita by Antares."
     assert format_voice_answer(raw, language="es", has_results=False) == expected
+
+
+@pytest.mark.parametrize(
+    "spoken",
+    [
+        "La aplicación se llama Vita by Antares.",
+        "Hola, soy Vita, tu asistente de bienestar de Antares.",
+        "Hi, I'm Vita, your wellness assistant from Antares.",
+    ],
+)
+def test_current_brand_and_antares_are_not_rewritten(spoken):
+    language = "en" if spoken.startswith("Hi") else "es"
+    assert format_voice_answer(spoken, language=language, has_results=False) == spoken
 
 
 def test_brand_correction_leaves_urgent_guidance_first():
     raw = "Llama a emergencias ahora. Tampoco esperes una respuesta de Copp Adresd."
-    expected = "Llama a emergencias ahora. Tampoco esperes una respuesta de Agentic Wellness IA."
+    expected = "Llama a emergencias ahora. Tampoco esperes una respuesta de Vita by Antares."
     spoken = format_voice_answer(raw, language="es", has_results=False, correct_product_name=True)
     assert spoken == expected
 
 
 def test_brand_is_corrected_even_if_no_other_text_can_be_spoken():
     spoken = format_voice_answer("", language="en", has_results=False, correct_product_name=True)
-    assert spoken == "The app is called Agentic Wellness IA."
+    assert spoken == "The app is called Vita by Antares."

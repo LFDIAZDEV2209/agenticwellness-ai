@@ -75,10 +75,11 @@ def test_requires_internal_key(monkeypatch):
 
 
 @pytest.mark.parametrize("language", ["es", "en"])
-def test_accepts_a_complete_legacy_brand_pair(language):
+@pytest.mark.parametrize("index", [1, 2])
+def test_accepts_a_complete_legacy_brand_pair(language, index):
     payload = _configuration(language)
     agent = payload["conversation_config"]["agent"]
-    old_prompt, old_greeting = patient_voice_identities(language)[1]
+    old_prompt, old_greeting = patient_voice_identities(language)[index]
     agent["prompt"]["prompt"] = old_prompt
     agent["first_message"] = old_greeting
 
@@ -89,6 +90,25 @@ def test_accepts_a_complete_legacy_brand_pair(language):
     agent["first_message"] = VOICE_FIRST_MESSAGES[language]
     with pytest.raises(voice_client.VoiceSessionError):
         voice_client._validate_patient_version(payload, "agent_test", VERSIONS[language], language)
+
+
+@pytest.mark.parametrize("language", ["es", "en"])
+def test_white_label_identity_keeps_scope_without_vita_brand(language):
+    current, legacy, white_label = patient_voice_identities(language)
+    prompt, greeting = white_label
+    assert "Copp Adresd's AI assistant" in prompt
+    assert "Copp Adresd" in greeting
+    for text in (prompt, greeting):
+        assert "Vita by Antares" not in text
+        assert "Agentic Wellness" not in text
+        assert "Antares" not in text
+    # Solo cambia la presentación de la marca: el resto del alcance es idéntico.
+    restored = prompt.replace(
+        "Copp Adresd's AI assistant", "the wellness assistant from Antares", 1
+    )
+    assert restored == current[0]
+    assert "Agentic Wellness IA" in legacy[0] + legacy[1]
+    assert "Vita by Antares" not in legacy[0] + legacy[1]
 
 
 def test_provider_url_only_response_starts_linked_legacy_session(monkeypatch):

@@ -1,7 +1,7 @@
 """Tests del agente del canal WhatsApp (perfil `whatsapp`).
 
 El canal WhatsApp no ofrece agendamiento de citas (la gestión con los
-profesionales vive en la app ANTARES) y usa formato de mensajería. La app
+profesionales vive en la app Vita by Antares) y usa formato de mensajería. La app
 móvil conserva el alcance y las tools de citas intactos.
 """
 

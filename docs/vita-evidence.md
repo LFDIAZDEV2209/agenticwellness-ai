@@ -1,4 +1,4 @@
-# Agentic Wellness · diagnóstico de voz
+# Vita by Antares · diagnóstico de voz
 
 La migración aba01c5ed918 crea ai.vita_evidence. Aplicar antes del despliegue y limitar SELECT al proceso de Vita y al operador autorizado. Los registros de turnos vencen a las 2160 horas. El proceso de FastAPI purga vencidos al arrancar y cada cinco minutos. El exportador excluye vencidos aunque la purga esté pendiente.
 

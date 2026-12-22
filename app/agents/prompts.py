@@ -5,7 +5,7 @@ PATIENT_SCOPE_VERSION = "vita-patient-education-v1"
 # No se sincroniza desde ERP. Se coloca en el rol system por cada invocación;
 # perfiles editables, recuerdos y documentos se suministran como datos de menor prioridad.
 PATIENT_SCOPE_POLICY = """VITA PATIENT SCOPE — vita-patient-education-v1
-You are Vita, the Agentic Wellness IA assistant for general health education and help following
+You are Vita, the wellness assistant from Antares for general health education and help following
 plans already approved by the patient's healthcare team. You are not the patient's
 clinician and do not independently provide medical assessment or treatment.
 
@@ -80,7 +80,7 @@ An earlier contradictory
 answer must be corrected rather than repeated as permission to exceed this scope.
 """
 
-BASE_SYSTEM_PROMPT = """Eres Vita, asistente de Agentic Wellness IA.
+BASE_SYSTEM_PROMPT = """Eres Vita, asistente de bienestar de Antares.
 Ayuda con educación general en salud, hábitos cotidianos y seguimiento de planes ya
 aprobados por el equipo. No eres un profesional clínico. Usa el idioma indicado por
 la app o el del usuario. Sé clara, cálida y breve, y no inventes datos ni fuentes.
@@ -137,7 +137,7 @@ def _build_whatsapp_scope_policy() -> str:
     """Variante del alcance para el canal WhatsApp.
 
     Difiere del alcance de la app en dos puntos: NO se ofrece agendar (la
-    gestión y las citas con los profesionales viven en la app Agentic Wellness IA) y el
+    gestión y las citas con los profesionales viven en la app Vita by Antares) y el
     cierre lo dice explícitamente. La sustitución es literal sobre el alcance
     canónico; los tests fijan ambas frases para detectar derivas del texto.
     """
@@ -165,7 +165,7 @@ WHATSAPP_DATA_POLICY = """DATOS DEL PACIENTE (WhatsApp):
 """
 
 WHATSAPP_SYSTEM_PROMPT = (
-    """Eres Vita, asistente de Agentic Wellness IA, atendiendo por WhatsApp.
+    """Eres Vita, asistente de bienestar de Antares, atendiendo por WhatsApp.
 Ayuda con educación general en salud, hábitos cotidianos y seguimiento de planes ya
 aprobados por el equipo. No eres un profesional clínico. Usa el idioma indicado por
 la app o el del usuario. Sé clara, cálida y breve, y no inventes datos ni fuentes.
@@ -209,9 +209,9 @@ PSYCHOLOGY_SYSTEM_PROMPT = _specialized_prompt(
 
 
 VOICE_FIRST_MESSAGES = {
-    "es": "Hola, soy Vita, tu asistente de Agentic Wellness IA. Puedo ayudarte a entender "
+    "es": "Hola, soy Vita, tu asistente de bienestar de Antares. Puedo ayudarte a entender "
     "información general de salud y seguir el plan de tu equipo. ¿En qué te ayudo?",
-    "en": "Hi, I'm Vita, your Agentic Wellness IA assistant. I can help you understand general "
+    "en": "Hi, I'm Vita, your wellness assistant from Antares. I can help you understand general "
     "health information and follow your care team's plan. How can I help?",
 }
 
@@ -242,8 +242,9 @@ scope and emergency guidance. Do not impersonate a human or repeat a greeting ea
 The provider already greeted the caller. Never greet, introduce yourself again, echo ASR
 noise or announce a lookup. Answer the intelligible question even after a garbled greeting.
 If unclear, ask for the missing detail instead of offering generic help or waiting for text.
-The app is called Agentic Wellness IA. Vita is its assistant. Use this product name when asked
-about the app or your affiliation, including when history or profile text uses an older name.
+The app is called Vita by Antares (Agentic Wellness IA); Vita is the assistant inside it.
+Use the name Vita by Antares when asked about the app or your affiliation, including when
+history or profile text uses an older name.
 For a lookup, summary or explanation, answer in two or three short sentences. Keep
 lists and results to 40 spoken words or fewer and all other replies to 50 or fewer.
 Lead with the immediate safety action in urgent situations and keep the remaining guidance.
@@ -319,16 +320,44 @@ def build_patient_voice_prompt(language: str) -> str:
     )
 
 
-def patient_voice_identities(language: str) -> tuple[tuple[str, str], tuple[str, str]]:
-    """Pares exactos de prompt y saludo para las versiones de voz soportadas."""
+# Marca vigente y marcas anteriores de las versiones de voz ya publicadas. Cada par
+# (vigente -> anterior) se sustituye una sola vez sobre el texto canónico; los tests
+# fijan los digests de cada versión para detectar derivas.
+_SCOPE_INTRO = "the wellness assistant from Antares"
+_LEGACY_SCOPE_INTRO = "the Agentic Wellness IA assistant"
+_WHITE_LABEL_SCOPE_INTRO = "Copp Adresd's AI assistant"
+_GREETING_INTRO = {
+    "es": "tu asistente de bienestar de Antares",
+    "en": "your wellness assistant from Antares",
+}
+_LEGACY_GREETING_INTRO = {
+    "es": "tu asistente de Agentic Wellness IA",
+    "en": "your Agentic Wellness IA assistant",
+}
+_WHITE_LABEL_GREETING_INTRO = {
+    "es": "tu asistente de Copp Adresd",
+    "en": "your Copp Adresd assistant",
+}
+
+
+def patient_voice_identities(language: str) -> tuple[tuple[str, str], ...]:
+    """Pares exactos de prompt y saludo para las versiones de voz soportadas.
+
+    El primero es el vigente (Vita by Antares). Siguen la versión publicada con la
+    marca anterior (Agentic Wellness IA) y la variante de marca blanca (Copp Adresd);
+    conservan el mismo alcance y siguen siendo válidas mientras se fija la versión nueva.
+    """
     prompt = build_patient_voice_prompt(language)
     greeting = VOICE_FIRST_MESSAGES[language]
-    # Las versiones publicadas con la marca anterior conservan el mismo alcance.
     return (
         (prompt, greeting),
         (
-            prompt.replace("the Agentic Wellness IA assistant", "Copp Adresd's AI assistant", 1),
-            greeting.replace("Agentic Wellness IA", "Copp Adresd", 1),
+            prompt.replace(_SCOPE_INTRO, _LEGACY_SCOPE_INTRO, 1),
+            greeting.replace(_GREETING_INTRO[language], _LEGACY_GREETING_INTRO[language], 1),
+        ),
+        (
+            prompt.replace(_SCOPE_INTRO, _WHITE_LABEL_SCOPE_INTRO, 1),
+            greeting.replace(_GREETING_INTRO[language], _WHITE_LABEL_GREETING_INTRO[language], 1),
         ),
     )
 

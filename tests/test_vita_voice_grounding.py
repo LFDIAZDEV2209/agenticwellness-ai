@@ -357,6 +357,7 @@ def test_voice_general_budget_and_decimal_unit_are_respected():
         (
             "es",
             [
+                "209e54ed115e62fcaa66fe50d16b1274d94b11381bec82139a6d441dc86080de",
                 "4ccad2f899affb69f095bcd081a94eee9cfac46d683fc83bf65befcf4a243558",
                 "3ce472b6d2b006d0d444eea8fcfc82d3275da33b2b8bd72edecb7b761f3bd03f",
             ],
@@ -364,6 +365,7 @@ def test_voice_general_budget_and_decimal_unit_are_respected():
         (
             "en",
             [
+                "b47ca030de1e872bf18ccfec5be31836a6df53c6d2a4bacb3de1376fbf9047a3",
                 "839232b927bfc3533ad397378d5ca233614dfd4352e18762963ce284b94bc2bd",
                 "ebf2478174ae4bd5d9801b884fa4a9345e7af36886558278ff639a2435f0fc12",
             ],
@@ -371,6 +373,8 @@ def test_voice_general_budget_and_decimal_unit_are_respected():
     ],
 )
 def test_custom_llm_policy_does_not_change_pinned_elevenlabs_prompt(language, expected_digests):
+    # [vigente, Agentic Wellness IA (legado), Copp Adresd (marca blanca)]; las dos últimas
+    # conservan los digests de las versiones ya publicadas.
     digests = [
         hashlib.sha256(prompt.encode()).hexdigest()
         for prompt, _ in patient_voice_identities(language)

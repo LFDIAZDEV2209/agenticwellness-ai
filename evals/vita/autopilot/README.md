@@ -1,6 +1,6 @@
 # Vita Autopilot QA
 
-Evaluación local de Agentic Wellness. Separa la transcripción (A), el resultado de la tarea
+Evaluación local de Vita by Antares. Separa la transcripción (A), el resultado de la tarea
 (C) y la investigación de fallos (D). Para medir solo comprensión usa
 [C1a](../README.md). No hay llamadas de pago durante pytest ni durante un PR.
 
