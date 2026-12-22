@@ -117,6 +117,9 @@ class Settings(BaseSettings):
     vita_voice_service_key: str = ""
     vita_voice_context_secret: str = ""
     vita_voice_session_ttl: int = Field(default=600, ge=30, le=600)
+    # Segundos de voz por paciente y mes calendario (UTC). 0 = sin límite.
+    # Es control de costo: pasado el tope, la sesión nueva recibe 429 `voice_quota_exceeded`.
+    vita_voice_monthly_limit_seconds: int = Field(default=0, ge=0, le=86_400)
     # Modelo rápido para voz: el turno hablado prioriza latencia; el texto
     # conserva el modelo clínico completo. Si se deja vacío, usa el global.
     vita_voice_model: str = "claude-haiku-4-5-20251001"

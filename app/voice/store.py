@@ -55,6 +55,8 @@ class VitaVoiceSession(Base):
         DateTime(timezone=True), nullable=False, index=True
     )
     revoked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Duración real de la llamada según el proveedor; NULL hasta conciliarla.
+    duration_seconds: Mapped[int | None] = mapped_column(Integer)
 
 
 class VitaVoiceTurn(Base):

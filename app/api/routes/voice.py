@@ -16,6 +16,7 @@ from app.core.config import get_settings
 from app.voice.client import VoiceSessionError, create_signed_url, verify_patient_voice_version
 from app.voice.schemas import VoiceSessionRequest, VoiceSessionResponse
 from app.voice.store import VoiceContextError, voice_store
+from app.voice.usage import check_voice_quota
 
 
 def _normalize_voice_language(language: str | None) -> str | None:
@@ -57,12 +58,20 @@ async def create_voice_session(payload: VoiceSessionRequest) -> VoiceSessionResp
     ):
         # Vita no debe degradarse a audio directo del proveedor, que omite el validador.
         raise HTTPException(status_code=503, detail="vita_voice_safety_unavailable")
+    remaining = None
+    if payload.supports_vita_voice:
+        # Antes de gastar una conversación del proveedor: el minuto de voz es el costo mayor.
+        try:
+            remaining = await check_voice_quota(settings, payload.user_id)
+        except VoiceContextError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
     if settings.vita_voice_enabled and payload.supports_vita_voice:
         from app.vita.client import VitaAccessError
         from app.voice.vita_session import create_vita_session
 
         try:
-            return await create_vita_session(payload)
+            created = await create_vita_session(payload)
+            return created.model_copy(update={"remaining_seconds": remaining})
         except VoiceContextError as exc:
             raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
         except VitaAccessError as exc:
@@ -128,6 +137,7 @@ async def create_voice_session(payload: VoiceSessionRequest) -> VoiceSessionResp
         signed_url=session["signed_url"],
         agent_id=settings.elevenlabs_agent_id,
         conversation_id=session["conversation_id"],
+        remaining_seconds=remaining,
         **extra,
     )
 

@@ -298,3 +298,36 @@ async def verify_patient_voice_version(
         # Nunca incluir la respuesta ni el prompt del proveedor en logs/errores.
         logger.warning("Voice scope verification failed: exception_type=%s", type(exc).__name__)
         raise VoiceSessionError("La voz no está disponible en este momento.", status=503) from exc
+
+
+_CONVERSATION_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
+
+async def get_call_duration(settings: Settings, conversation_id: str) -> int | None:
+    """Segundos reales de una llamada según ElevenLabs (`metadata.call_duration_secs`).
+
+    Devuelve 0 si la conversación nunca se conectó (404) y None si no se pudo saber
+    (red, credenciales, respuesta rara): el llamador no debe inventar un valor.
+    Sólo se loguean códigos de estado, nunca la conversación ni su contenido.
+    """
+    if not _CONVERSATION_ID.fullmatch(conversation_id or ""):
+        return None
+    url = f"{settings.elevenlabs_base_url.rstrip('/')}/v1/convai/conversations/{conversation_id}"
+    try:
+        async with httpx.AsyncClient(timeout=settings.elevenlabs_timeout) as client:
+            resp = await client.get(url, headers={"xi-api-key": settings.elevenlabs_api_key or ""})
+    except httpx.HTTPError as exc:
+        logger.warning("Voice usage: fallo de red contra ElevenLabs: %s", type(exc).__name__)
+        return None
+    if resp.status_code == 404:
+        return 0
+    if resp.status_code != 200:
+        logger.warning("Voice usage: ElevenLabs respondió %s", resp.status_code)
+        return None
+    try:
+        seconds = resp.json()["metadata"]["call_duration_secs"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or seconds < 0:
+        return None
+    return int(seconds)

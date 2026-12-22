@@ -41,6 +41,8 @@ class VoiceSessionResponse(BaseModel):
     session_token: str | None = None
     expires_at: datetime | None = None
     runtime_mode: Literal["legacy", "vita"] | None = None
+    # Segundos de voz que le quedan al paciente este mes; None = sin límite.
+    remaining_seconds: int | None = None
 
 
 class VoiceDisabledResponse(BaseModel):
