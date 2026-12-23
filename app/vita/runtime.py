@@ -165,7 +165,8 @@ async def resolve_turn(
         configurable.get("voice_capture") is True
         or capture_query(report)
         or has_pending_proposals(
-            previous_state, configurable.get("voice_session_id"),
+            previous_state,
+            configurable.get("voice_session_id"),
             configurable.get("user_message_id"),
         )
         or bool(headache_followup(previous_state.get("messages", []), report))
@@ -295,13 +296,21 @@ async def resolve_turn(
     )
     voice_model = settings.vita_voice_model if channel == "voice" or quick_read else None
     voice_options = {"max_tokens": settings.vita_voice_max_tokens} if channel == "voice" else {}
+    model_provider, model_name, model_options = settings.llm_provider, voice_model, voice_options
+    if channel == "text" and settings.vita_text_model:
+        # La misma prueba controlada de `with_vita_reads`, para el chat sin especialista.
+        model_provider, model_name = "anthropic", settings.vita_text_model
+        model_options = {
+            "provider": model_provider,
+            "max_tokens": max(settings.llm_max_tokens, settings.vita_text_min_max_tokens),
+        }
     # Solo saludos/servicio se responden sin tools. Cualquier otra consulta sin
     # scope conserva el bucle de tools para poder leer el plan del paciente.
     prepare_tools = None
     if not plan_record and (prepare or service or decision.reason == "service_fast_path"):
         prepare_tools = prepare
     graph = build_graph(
-        model=get_chat_model(model=voice_model, temperature=None, **voice_options),
+        model=get_chat_model(model=model_name, temperature=None, **model_options),
         checkpointer=base_graph.checkpointer,
         tools=tools,
         max_tool_calls=3,
@@ -315,8 +324,8 @@ async def resolve_turn(
         LockedGraph(graph, "capability" if scope else decision.reason),
         "base",
         None,
-        settings.llm_provider,
-        voice_model,
+        model_provider,
+        model_name,
         settings.recursion_limit,
         "capability" if scope else decision.reason,
     )

@@ -30,7 +30,16 @@ def test_addendum_matches_the_variant_that_was_measured():
     assert TEXT_STYLE_ADDENDUM.strip() == VARIANTS["tweak3"].strip()
 
 
-async def _run_text_turn(monkeypatch, *, model_name, addendum):
+async def _run_text_turn(
+    monkeypatch,
+    *,
+    model_name,
+    addendum,
+    explicit=AGENT_ID,
+    text="Mi plan nutricional",
+    invoke=True,
+):
+    """Un turno de texto de Vita. `explicit=None` = chat sin especialista (ruta general)."""
     settings = get_settings()
     monkeypatch.setattr(settings, "vita_text_model", model_name)
     monkeypatch.setattr(settings, "vita_text_style_addendum", addendum)
@@ -89,7 +98,7 @@ async def _run_text_turn(monkeypatch, *, model_name, addendum):
     }
     turn = await runtime.resolve_turn(
         user_id="owner",
-        text="Mi plan nutricional",
+        text=text,
         session=make_session_with_row(
             {
                 "provider": "openai",
@@ -100,24 +109,23 @@ async def _run_text_turn(monkeypatch, *, model_name, addendum):
         ),
         base_graph=build_graph(model=model, checkpointer=checkpoint),
         config=config,
-        explicit=AGENT_ID,
+        explicit=explicit,
         channel="text",
     )
-    await turn.graph.ainvoke(
-        {"input": "Mi plan nutricional", "agent": turn.agent_id}, config=config
-    )
+    if invoke:
+        await turn.graph.ainvoke({"input": text, "agent": turn.agent_id}, config=config)
     systems = "\n".join(m.content for p in model.prompts for m in p if m.type == "system")
-    return options, systems
+    return options, systems, turn
 
 
 async def test_trial_off_keeps_agent_model_and_prompt(monkeypatch):
-    options, systems = await _run_text_turn(monkeypatch, model_name="", addendum=False)
-    assert all(o["model"] == "specialist-effective" for o in options)
+    options, systems, _ = await _run_text_turn(monkeypatch, model_name="", addendum=False)
+    assert options and all(o["model"] == "specialist-effective" for o in options)
     assert TEXT_DELIVERY_POLICY in systems and TEXT_STYLE_ADDENDUM not in systems
 
 
 async def test_trial_on_swaps_model_and_adds_addendum(monkeypatch):
-    options, systems = await _run_text_turn(
+    options, systems, _ = await _run_text_turn(
         monkeypatch, model_name="claude-haiku-5-5", addendum=True
     )
     last = options[-1]
@@ -129,6 +137,41 @@ async def test_trial_on_swaps_model_and_adds_addendum(monkeypatch):
 
 @pytest.mark.parametrize("addendum", [False, True])
 async def test_addendum_is_independent_of_the_model_switch(monkeypatch, addendum):
-    options, systems = await _run_text_turn(monkeypatch, model_name="", addendum=addendum)
-    assert all(o["model"] == "specialist-effective" for o in options)
+    options, systems, _ = await _run_text_turn(monkeypatch, model_name="", addendum=addendum)
+    assert options and all(o["model"] == "specialist-effective" for o in options)
     assert (TEXT_STYLE_ADDENDUM in systems) is addendum
+
+
+async def test_trial_on_also_covers_chat_without_a_specialist(monkeypatch):
+    options, systems, turn = await _run_text_turn(
+        monkeypatch, model_name="claude-haiku-5-5", addendum=True, explicit=None
+    )
+    assert turn.agent_id == "base"
+    assert options[-1]["model"] == "claude-haiku-5-5" and options[-1]["provider"] == "anthropic"
+    assert options[-1]["max_tokens"] >= get_settings().vita_text_min_max_tokens
+    assert (turn.provider, turn.model) == ("anthropic", "claude-haiku-5-5")
+    assert TEXT_STYLE_ADDENDUM in systems
+
+
+async def test_trial_off_leaves_chat_without_a_specialist_unchanged(monkeypatch):
+    options, _, turn = await _run_text_turn(
+        monkeypatch, model_name="", addendum=False, explicit=None
+    )
+    assert turn.agent_id == "base" and turn.model is None
+    assert options[-1]["model"] is None and "max_tokens" not in options[-1]
+
+
+@pytest.mark.parametrize("trial", ["", "claude-haiku-5-5"])
+async def test_general_knowledge_route_follows_the_switch(monkeypatch, trial):
+    monkeypatch.setattr(get_settings(), "vita_voice_model", "quick-read-model")
+    monkeypatch.setattr(runtime, "resolve_knowledge_base_ids", AsyncMock(return_value=["kb-1"]))
+    options, _, turn = await _run_text_turn(
+        monkeypatch,
+        model_name=trial,
+        addendum=False,
+        explicit=None,
+        text="¿Qué es la hipertensión?",
+        invoke=False,
+    )
+    assert turn.agent_id == "base"
+    assert options[-1]["model"] == turn.model == (trial or "quick-read-model")
