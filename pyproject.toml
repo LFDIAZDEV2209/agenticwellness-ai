@@ -44,6 +44,8 @@ ignore = ["B008"]  # B008: Depends() en defaults es patrón estándar de FastAPI
 [tool.ruff.lint.per-file-ignores]
 "alembic/versions/*.py" = ["E501", "W291"]  # migraciones autogeneradas por Alembic
 "scripts/*.py" = ["RUF100", "E501", "I001", "F401", "F541"]  # scripts de seed/dev, no código del servicio
+"evals/chat_model/*.py" = ["E501", "B905", "RUF001", "RUF002", "RUF003"]  # arnés de evaluación, no código del servicio
+"tests/test_chat_model_eval.py" = ["E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
