@@ -318,6 +318,13 @@ class AgentRuntimeRegistry:
             if voice_model:
                 config.model = voice_model
                 config.temperature = None
+        elif channel == "text":
+            settings = get_settings()
+            if settings.vita_text_model:
+                config.provider = "anthropic"
+                config.model = settings.vita_text_model
+                config.temperature = None
+                config.max_tokens = max(config.max_tokens or 0, settings.vita_text_min_max_tokens)
         # Publicar una KB Global concede referencia común a Vita. Deshabilitar
         # RAG propio no concede sus documentos: el overlay solo añade Global.
         if not config.retrieval_config.enabled and global_knowledge_base_ids:

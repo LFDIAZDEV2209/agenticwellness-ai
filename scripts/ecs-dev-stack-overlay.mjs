@@ -37,8 +37,8 @@ const FORCE_ENV = {
 };
 // In-app Vita voice (ElevenLabs -> erp-dev API proxy -> dev ai) is allowed in dev, but only against the DEV agent: the live agent id/version
 // are replaced here and guard() rejects them. Twilio voice calls (Voice__IsEnabled) stay forced off above.
-// Dev-only tuning of the ai service. Monthly voice-minutes limit (seconds) is tried here first; live leaves it unset (= off).
-const AI_DEV_ENV = { VITA_VOICE_MONTHLY_LIMIT_SECONDS: '300' };
+// Dev-only tuning of the ai service. Monthly voice-minutes limit (seconds) and the cheaper text-chat model + style addendum are tried here first; live leaves them unset (= off).
+const AI_DEV_ENV = { VITA_VOICE_MONTHLY_LIMIT_SECONDS: '300', VITA_TEXT_MODEL: 'claude-haiku-5-5', VITA_TEXT_STYLE_ADDENDUM: 'true' };
 const VOICE_ENV = { VITA_ELEVENLABS_AGENT_ID: DEV.voiceAgentId, VITA_ELEVENLABS_VERSION_ID: DEV.voiceVersionId };
 // Auth refuses to boot (Auth:LegacyPatientIdentityEnabled=false) unless recovery by link is configured: Smtp + a non-empty host.
 // A localhost host is a sink: the service boots, no mail can leave.

@@ -123,6 +123,13 @@ class Settings(BaseSettings):
     # Modelo rápido para voz: el turno hablado prioriza latencia; el texto
     # conserva el modelo clínico completo. Si se deja vacío, usa el global.
     vita_voice_model: str = "claude-haiku-4-5-20251001"
+    # Prueba controlada del modelo del chat de TEXTO de Vita (apagada: vacío = el modelo
+    # configurado en el agente). Solo se activa en dev; ver evals/chat_model.
+    vita_text_model: str = ""
+    # Agrega al chat de texto el addendum de estilo medido junto con ese modelo.
+    vita_text_style_addendum: bool = False
+    # El razonamiento de Haiku 5.5 descuenta de este tope; por debajo la respuesta sale cortada.
+    vita_text_min_max_tokens: int = Field(default=2048, gt=0)
     # Haiku 5.5 descuenta de este tope su razonamiento y los argumentos de las
     # herramientas. Con 180, registrar una comida se cortaba y la respuesta salía vacía.
     vita_voice_max_tokens: int = Field(default=1024, gt=0)
