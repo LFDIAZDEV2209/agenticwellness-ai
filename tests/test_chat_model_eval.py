@@ -103,6 +103,11 @@ def test_variants_and_repeats():
     assert ev.cost_of("claude-haiku-5-5+tweak", 1_000_000, 0) == ev.cost_of(
         "claude-haiku-5-5", 1_000_000, 0
     )
+    assert ev.runtime_model("claude-haiku-5-5@think") == ("claude-haiku-5-5", True)
+    assert ev.runtime_model("claude-haiku-5-5") == ("claude-haiku-5-5", False)
+    assert ev.cost_of("claude-haiku-5-5@think+tweak3", 1_000_000, 0) == ev.cost_of(
+        "claude-haiku-5-5", 1_000_000, 0
+    )
     assert {c.split for c in ev.load_cases()} == {"tuning", "heldout"}
     args = argparse.Namespace(
         base=ev.BASE_MODEL,

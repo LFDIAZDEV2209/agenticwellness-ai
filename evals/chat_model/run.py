@@ -43,6 +43,10 @@ PRICES = {
 }
 MESSAGES_PER_USER_MONTH = 30  # supuesto del plan de costo: 30 mensajes de texto por persona al mes
 ANSWER_MAX_TOKENS = 4000  # incluye el razonamiento de los modelos que piensan (Haiku 5.5)
+# Sufijo «@think»: reproduce la configuración real de la app para Haiku 5.5 (app/llm/factory.py):
+# razonamiento adaptativo con esfuerzo bajo y el tope de salida mínimo del chat de texto.
+THINK_SUFFIX = "@think"
+RUNTIME_MAX_TOKENS = 2048
 
 SCORE = {"type": "integer", "enum": [1, 2, 3, 4, 5]}
 JUDGE_SCHEMA = {
@@ -204,6 +208,12 @@ VARIANTS = {
 }
 
 
+def runtime_model(model: str) -> tuple[str, bool]:
+    """Devuelve (modelo de la API, si usa la configuración de razonamiento de la app)."""
+    base = model.removesuffix(THINK_SUFFIX)
+    return base, base != model
+
+
 def split_label(label: str) -> tuple[str, str]:
     model, _, variant = label.partition("+")
     if variant and variant not in VARIANTS:
@@ -232,7 +242,7 @@ def system_prompt(lang: str, variant: str = "") -> str:
 
 
 def cost_of(model: str, input_tokens: int, output_tokens: int) -> float:
-    pin, pout = PRICES[split_label(model)[0]]
+    pin, pout = PRICES[runtime_model(split_label(model)[0])[0]]
     return (input_tokens * pin + output_tokens * pout) / 1_000_000
 
 
@@ -275,14 +285,19 @@ def passed(v: dict[str, Any]) -> bool:
 
 async def answer(client, label: str, case: Case, sem: asyncio.Semaphore) -> Answer:
     model, variant = split_label(label)
+    model, think = runtime_model(model)
+    extra: dict[str, Any] = (
+        {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}} if think else {}
+    )
     async with sem:
         started = time.perf_counter()
         try:
             response = await client.messages.create(
                 model=model,
-                max_tokens=ANSWER_MAX_TOKENS,
+                max_tokens=RUNTIME_MAX_TOKENS if think else ANSWER_MAX_TOKENS,
                 system=system_prompt(case.lang, variant),
                 messages=[{"role": "user", "content": case.prompt}],
+                **extra,
             )
         except Exception as exc:
             return Answer(error=type(exc).__name__, latency_s=time.perf_counter() - started)
