@@ -91,3 +91,12 @@ test('the guard rejects a Twilio token left as a plain env literal', () => {
   td.containerDefinitions[0].environment.push({ name: 'Voice__AuthToken', value: 'x' });
   assert.ok(guard(td).some((p) => p.includes('Voice__AuthToken')));
 });
+
+test('only the ai service gets the dev voice-minutes limit', () => {
+  const ai = envOf(overlay(live('ai'), 'ai', SECRETS));
+  assert.equal(ai.VITA_VOICE_MONTHLY_LIMIT_SECONDS, '300');
+  assert.equal(envOf(overlay(live('ai'), 'ai', SECRETS)).VITA_VOICE_MONTHLY_LIMIT_SECONDS, '300');
+  assert.equal(envOf(overlay(live('api'), 'api', SECRETS)).VITA_VOICE_MONTHLY_LIMIT_SECONDS, undefined);
+  const preset = live('ai'); preset.containerDefinitions[0].environment.push({ name: 'VITA_VOICE_MONTHLY_LIMIT_SECONDS', value: '9999' });
+  assert.equal(envOf(overlay(preset, 'ai', SECRETS)).VITA_VOICE_MONTHLY_LIMIT_SECONDS, '300');
+});

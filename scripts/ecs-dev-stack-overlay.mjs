@@ -37,6 +37,8 @@ const FORCE_ENV = {
 };
 // In-app Vita voice (ElevenLabs -> erp-dev API proxy -> dev ai) is allowed in dev, but only against the DEV agent: the live agent id/version
 // are replaced here and guard() rejects them. Twilio voice calls (Voice__IsEnabled) stay forced off above.
+// Dev-only tuning of the ai service. Monthly voice-minutes limit (seconds) is tried here first; live leaves it unset (= off).
+const AI_DEV_ENV = { VITA_VOICE_MONTHLY_LIMIT_SECONDS: '300' };
 const VOICE_ENV = { VITA_ELEVENLABS_AGENT_ID: DEV.voiceAgentId, VITA_ELEVENLABS_VERSION_ID: DEV.voiceVersionId };
 // Auth refuses to boot (Auth:LegacyPatientIdentityEnabled=false) unless recovery by link is configured: Smtp + a non-empty host.
 // A localhost host is a sink: the service boots, no mail can leave.
@@ -66,6 +68,7 @@ export function overlay(td, service, secretMap) {
     .map((e) => (e.name in force ? { name: e.name, value: force[e.name] } : e));
   // Settings the service must have even if the cloned definition lacks them (auth cannot boot without recovery delivery).
   if (service === 'auth') for (const [k, v] of Object.entries(AUTH_FORCE_ENV)) if (!env.some((e) => e.name === k)) env.push({ name: k, value: v });
+  if (service === 'ai') for (const [k, v] of Object.entries(AI_DEV_ENV)) env = env.some((e) => e.name === k) ? env.map((e) => (e.name === k ? { name: k, value: v } : e)) : [...env, { name: k, value: v }];
   c.environment = env;
   const map = new Map(secretMap);
   c.secrets = (c.secrets ?? []).filter((s) => !DROP_SECRET_FAMILY.test(secretFamily(s.valueFrom))).map((s) => {
