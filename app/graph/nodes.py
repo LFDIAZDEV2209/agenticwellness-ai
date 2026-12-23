@@ -25,6 +25,7 @@ from app.agents.prompts import (
     PATIENT_SCOPE_POLICY,
     SERVICE_DELIVERY_POLICY,
     TEXT_DELIVERY_POLICY,
+    TEXT_STYLE_ADDENDUM,
     VITA_CAPTURE_POLICY,
     VITA_NEXT_STEP_POLICY,
     VOICE_DELIVERY_POLICY,
@@ -658,6 +659,8 @@ def make_agent_node(
         if configurable.get("vita_history") is not None:
             if configurable.get("message_channel") != "voice":
                 system_blocks.append(TEXT_DELIVERY_POLICY)
+                if get_settings().vita_text_style_addendum:
+                    system_blocks.append(TEXT_STYLE_ADDENDUM)
             if service_query(state.get("input", "")):
                 system_blocks.append(SERVICE_DELIVERY_POLICY)
         if channel == "whatsapp" and not (profile is not None and profile.key == "whatsapp"):

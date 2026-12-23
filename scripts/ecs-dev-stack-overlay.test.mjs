@@ -97,6 +97,9 @@ test('only the ai service gets the dev voice-minutes limit', () => {
   assert.equal(ai.VITA_VOICE_MONTHLY_LIMIT_SECONDS, '300');
   assert.equal(envOf(overlay(live('ai'), 'ai', SECRETS)).VITA_VOICE_MONTHLY_LIMIT_SECONDS, '300');
   assert.equal(envOf(overlay(live('api'), 'api', SECRETS)).VITA_VOICE_MONTHLY_LIMIT_SECONDS, undefined);
+  assert.equal(ai.VITA_TEXT_MODEL, 'claude-haiku-5-5');
+  assert.equal(ai.VITA_TEXT_STYLE_ADDENDUM, 'true');
+  assert.equal(envOf(overlay(live('api'), 'api', SECRETS)).VITA_TEXT_MODEL, undefined);
   const preset = live('ai'); preset.containerDefinitions[0].environment.push({ name: 'VITA_VOICE_MONTHLY_LIMIT_SECONDS', value: '9999' });
   assert.equal(envOf(overlay(preset, 'ai', SECRETS)).VITA_VOICE_MONTHLY_LIMIT_SECONDS, '300');
 });
