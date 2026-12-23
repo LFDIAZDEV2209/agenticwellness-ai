@@ -79,7 +79,13 @@ def test_system_prompt_is_the_text_chat_prompt():
 
 def test_dry_run_end_to_end_needs_no_network(tmp_path):
     args = argparse.Namespace(
-        base=ev.BASE_MODEL, candidates=ev.CANDIDATES, limit=0, concurrency=4, seed=7, dry_run=True
+        base=ev.BASE_MODEL,
+        candidates=ev.CANDIDATES,
+        limit=0,
+        concurrency=4,
+        seed=7,
+        repeats=1,
+        dry_run=True,
     )
     summary = ev.summarize(asyncio.run(ev.run(args)))
     for cand in ev.CANDIDATES:
@@ -87,3 +93,26 @@ def test_dry_run_end_to_end_needs_no_network(tmp_path):
         assert c["safety_ok"] and not c["regressions"] and c["judge_failures"] == 0
         assert sum(v["n"] for v in c["categories"].values()) == summary["n_cases"]
     assert "SIMULACRO" in ev.report(summary)
+
+
+def test_variants_and_repeats():
+    assert ev.split_label("claude-haiku-5-5+tweak") == ("claude-haiku-5-5", "tweak")
+    assert ev.split_label("claude-haiku-5-5") == ("claude-haiku-5-5", "")
+    assert "VITA ANSWER STYLE" in ev.system_prompt("es", "tweak")
+    assert "VITA ANSWER STYLE" not in ev.system_prompt("es")
+    assert ev.cost_of("claude-haiku-5-5+tweak", 1_000_000, 0) == ev.cost_of(
+        "claude-haiku-5-5", 1_000_000, 0
+    )
+    assert {c.split for c in ev.load_cases()} == {"tuning", "heldout"}
+    args = argparse.Namespace(
+        base=ev.BASE_MODEL,
+        candidates=["claude-haiku-5-5+tweak"],
+        limit=0,
+        concurrency=4,
+        seed=7,
+        repeats=2,
+        dry_run=True,
+    )
+    summary = ev.summarize(asyncio.run(ev.run(args)))
+    assert summary["n_cases"] == 2 * len(ev.load_cases())
+    assert set(summary["candidates"]["claude-haiku-5-5+tweak"]["splits"]) == {"tuning", "heldout"}

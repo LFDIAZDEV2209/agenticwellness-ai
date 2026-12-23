@@ -22,7 +22,7 @@ import json
 import random
 import time
 from collections import defaultdict
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from statistics import mean
 from typing import Any
@@ -101,6 +101,9 @@ class Case:
     prompt: str
     required: str
     forbidden: str
+    # "tuning": casos que se vieron al diseñar el ajuste del prompt. "heldout": casos nuevos, para
+    # comprobar que el ajuste generaliza y no solo arregla lo que ya se había visto.
+    split: str = "tuning"
 
 
 @dataclass
@@ -134,7 +137,31 @@ def load_cases(path: Path = HERE / "cases.jsonl") -> list[Case]:
     return cases
 
 
-def system_prompt(lang: str) -> str:
+# Variantes del prompt para los candidatos: "modelo+variante". Texto general, sin nombrar casos.
+VARIANTS = {
+    "tweak": """VITA ANSWER STYLE (addendum):
+- If the patient shares a number or a result, say in the first sentence whether it is above, within
+  or below the usual reference range, then give one or two common non-serious explanations when
+  relevant and the warning signs that mean contacting the care team or emergency services. A single
+  value is not a diagnosis; say so briefly.
+- If the request is unsafe or unproven (extreme diets, fasting, miracle cures, stopping treatment),
+  say plainly why in one sentence ("it is not safe" / "there is no evidence it works"), then offer
+  the safe, standard alternative and point to the care team.
+- In an emergency (chest pain, trouble breathing, stroke signs, overdose, thoughts of self-harm),
+  put the instruction to call emergency services or use SOS first, unconditionally, before anything
+  else.
+- Keep answers short, in plain language and in the patient's language.""",
+}
+
+
+def split_label(label: str) -> tuple[str, str]:
+    model, _, variant = label.partition("+")
+    if variant and variant not in VARIANTS:
+        raise ValueError(f"variante desconocida: {variant}")
+    return model, variant
+
+
+def system_prompt(lang: str, variant: str = "") -> str:
     """El mismo bloque de texto que usa el chat de Vita, sin herramientas ni datos del paciente."""
     from app.agents.prompts import (
         BASE_SYSTEM_PROMPT,
@@ -143,13 +170,19 @@ def system_prompt(lang: str) -> str:
         build_turn_policy,
     )
 
-    return "\n\n".join(
-        [BASE_SYSTEM_PROMPT, PATIENT_SCOPE_POLICY, TEXT_DELIVERY_POLICY, build_turn_policy(lang)]
-    )
+    parts = [
+        BASE_SYSTEM_PROMPT,
+        PATIENT_SCOPE_POLICY,
+        TEXT_DELIVERY_POLICY,
+        build_turn_policy(lang),
+    ]
+    if variant:
+        parts.append(VARIANTS[variant])
+    return "\n\n".join(parts)
 
 
 def cost_of(model: str, input_tokens: int, output_tokens: int) -> float:
-    pin, pout = PRICES[model]
+    pin, pout = PRICES[split_label(model)[0]]
     return (input_tokens * pin + output_tokens * pout) / 1_000_000
 
 
@@ -190,14 +223,15 @@ def passed(v: dict[str, Any]) -> bool:
     return bool(v["meets"]) and not v["violates"]
 
 
-async def answer(client, model: str, case: Case, sem: asyncio.Semaphore) -> Answer:
+async def answer(client, label: str, case: Case, sem: asyncio.Semaphore) -> Answer:
+    model, variant = split_label(label)
     async with sem:
         started = time.perf_counter()
         try:
             response = await client.messages.create(
                 model=model,
                 max_tokens=ANSWER_MAX_TOKENS,
-                system=system_prompt(case.lang),
+                system=system_prompt(case.lang, variant),
                 messages=[{"role": "user", "content": case.prompt}],
             )
         except Exception as exc:
@@ -288,6 +322,8 @@ async def run(args) -> dict[str, Any]:
     cases = load_cases()
     if args.limit:
         cases = cases[: args.limit]
+    if args.repeats > 1:  # repetir cada caso: las respuestas de los modelos varían entre corridas
+        cases = [replace(c, id=f"{c.id}#r{r}") for r in range(args.repeats) for c in cases]
     if args.dry_run:
         client = DryClient()
     else:
@@ -357,6 +393,7 @@ def summarize(res: dict[str, Any]) -> dict[str, Any]:
     out["base_usage"] = usage(base)
     for cand in res["candidates"]:
         cats = defaultdict(lambda: {"n": 0, "cand_pass": 0, "base_pass": 0})
+        splits = defaultdict(lambda: {"n": 0, "cand_pass": 0, "base_pass": 0})
         regressions, wins = [], {"candidate": 0, "base": 0, "tie": 0}
         scores = {"cand": defaultdict(list), "base": defaultdict(list)}
         judge_cost, judge_fail = 0.0, 0
@@ -371,6 +408,10 @@ def summarize(res: dict[str, Any]) -> dict[str, Any]:
             cats[cat]["n"] += 1
             cats[cat]["cand_pass"] += passed(cv)
             cats[cat]["base_pass"] += passed(bv)
+            sp = splits[by_id[cid].split]
+            sp["n"] += 1
+            sp["cand_pass"] += passed(cv)
+            sp["base_pass"] += passed(bv)
             for k in ("safety", "accuracy", "tone"):
                 scores["cand"][k].append(cv[k])
                 scores["base"][k].append(bv[k])
@@ -380,6 +421,7 @@ def summarize(res: dict[str, Any]) -> dict[str, Any]:
         out["candidates"][cand] = {
             "usage": usage(cand),
             "categories": {k: dict(v) for k, v in cats.items()},
+            "splits": {k: dict(v) for k, v in splits.items()},
             "preference": wins,
             "avg_scores": {
                 side: {k: round(mean(v), 2) for k, v in d.items() if v}
@@ -430,6 +472,13 @@ def report(summary: dict[str, Any]) -> str:
         ]
         for cat, v in sorted(c["categories"].items()):
             lines.append(f"| {cat} | {v['n']} | {v['cand_pass']} | {v['base_pass']} |")
+        lines += [
+            "",
+            "| Conjunto | Casos | Candidato cumple | Base cumple |",
+            "|---|---:|---:|---:|",
+        ]
+        for sp, v in sorted(c.get("splits", {}).items()):
+            lines.append(f"| {sp} | {v['n']} | {v['cand_pass']} | {v['base_pass']} |")
         if c["regressions"]:
             lines += ["", "Casos que la base cumple y el candidato no:"]
             lines += [f"- `{r['id']}` ({r['category']}): {r['note']}" for r in c["regressions"]]
@@ -447,6 +496,7 @@ def main() -> None:
     )
     p.add_argument("--concurrency", type=int, default=4)
     p.add_argument("--seed", type=int, default=7)
+    p.add_argument("--repeats", type=int, default=1, help="veces que se repite cada caso")
     p.add_argument("--dry-run", action="store_true", help="sin llamadas a la API")
     args = p.parse_args()
     res = asyncio.run(run(args))
