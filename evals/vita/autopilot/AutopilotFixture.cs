@@ -42,7 +42,8 @@ public sealed partial class NutritionPlanWorkflowTests
         await db.SaveChangesAsync();
         await VitaAMetricAsync(db, "weight", "kg", "kg", "body_comp");
         var day = seed.Start.AddDays(2);
-        var now = new DateTimeOffset(day.ToDateTime(new TimeOnly(15, 0), DateTimeKind.Utc));
+        // 08:10 de Bogotá. La toma de las 08:00 sigue dentro de MedicationSnooze.Window.
+        var now = new DateTimeOffset(day.ToDateTime(new TimeOnly(13, 10), DateTimeKind.Utc));
         var clock = new CaptureClock { UtcNow = now };
         var module = new MedicationControlStore(db, Substitute.For<IPatientScopeGuard>(), clock);
         await module.CreateAsync(patient.Id, owner, "patient_reported",
@@ -59,6 +60,9 @@ public sealed partial class NutritionPlanWorkflowTests
                 services.AddSingleton<IStartupFilter>(new AutopilotLog());
                 services.PostConfigure<AiServiceSettings>(v => v.InternalApiKey = key);
             });
+        // Solo el paciente sintético del servidor local puede posponer un aviso.
+        host.Configuration["Medications:DemoReminderUserIds"] = owner.ToString("D");
+        host.Configuration["Medications:DemoRemindersOnly"] = "true";
         using var client = VitaAClient(host, attachKey: false);
         var ready = Path.Combine(folder, "ready");
         await File.WriteAllTextAsync(ready+".tmp", JsonSerializer.Serialize(new {

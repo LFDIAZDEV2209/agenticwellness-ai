@@ -16,8 +16,9 @@ import uvicorn
 from dotenv import dotenv_values
 from fastapi import FastAPI, HTTPException, Request
 
-from app.vita.capture import explicit_confirmation
+from app.vita.capture import PrnArguments, backend_payload, explicit_confirmation
 from app.voice import client_ui
+from app.voice.order import prepare_execution
 from evals.vita.cases import ABSTAIN, eligible, gesture_matches
 from evals.vita.run import Decision, semantic_failure
 
@@ -163,12 +164,18 @@ class Run:
         if c.op in ABSTAIN | {"inject"}:
             return {"stop": d.intent == "stop"}
         if d.plan:
+            # La intención se evalúa en crudo. Para ejecutar rige el mismo contrato
+            # que en voz, antes de proponer incluso el primer elemento de un lote.
+            prepared = prepare_execution(d.model_dump())
+            if prepared["intent"] == "clarify":
+                self.row.update(intent="clarify", missing_field=prepared["field"])
+                return {}
             steps = []
             for kind, target in d.plan:
                 if kind == "navigate":
                     steps.append(dict(type=kind, destination=target))
                 elif kind == "capture":
-                    step = self.propose(target, d.tools[target])
+                    step = self.propose(target, prepared["tools"][target])
                     if not step:
                         return {}
                     steps.append(step)
@@ -217,10 +224,11 @@ class Run:
             "step",
             "status",
             "snooze_minutes",
-            "prn_name",
         ):
             if key in s:
                 body[re.sub(r"_(.)", lambda m: m[1].upper(), key)] = s[key]
+        if tool == "record_prn_dose":
+            body.update(backend_payload(tool, PrnArguments.model_validate(s)))
         if tool in {"record_medication_dose", "snooze_dose"}:
             meds = self.api("medications")
             doses = [
