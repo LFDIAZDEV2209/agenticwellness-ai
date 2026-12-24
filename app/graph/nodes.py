@@ -70,6 +70,7 @@ from app.tools.catalog import conversion_failures, tool_label
 from app.tools.policy import TOOL_SPECS, filter_for_channel, resolve_channel, spec_for
 from app.tools.registry import TOOLS_BY_NAME, legacy_tools, patient_tools
 from app.tools.vita import RECORD_TOOL_TOPICS, RECORD_TOPIC_TOOLS, VITA_TOOL_ARGUMENTS
+from app.vita.actions import unknown_food
 from app.vita.capture import VITA_CAPTURE_TOOL_NAMES
 from app.vita.context_builder import (
     MESSAGE_OVERHEAD_TOKENS,
@@ -1019,6 +1020,9 @@ def make_agent_node(
             and "?" in extract_message_text(response.content)
         ):
             # Falta un campo: la respuesta siguiente completa esta misma orden.
+            response.additional_kwargs["vita_clarification"] = True
+        if heard and unknown_food(turn):
+            # La respuesta siguiente dice qué llevaba y completa esta misma comida.
             response.additional_kwargs["vita_clarification"] = True
         if safety_reason(response):
             return {

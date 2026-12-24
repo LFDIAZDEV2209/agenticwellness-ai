@@ -335,7 +335,9 @@ VITA_CAPTURE_POLICY = """VITA CAPTURE (two-step, mandatory):
 Recording tools (record_*, complete_*, close_day, snooze_dose) only PROPOSE.
 Nothing is saved until confirm_capture returns saved=true.
 Use the exact values the patient stated; never convert units or guess
-missing values: ask once. After a proposal, summarize it and ask for an explicit yes/no.
+missing values: ask once. Meals are the exception: when foods are named without grams, call
+record_meal with those foods and no grams. The server estimates a normal portion. Never ask
+for grams or add foods. After a proposal, summarize it and ask for an explicit yes/no.
 Call confirm_capture only in the patient's next reply, never in the same turn as the
 proposal. Never say data was saved, recorded or updated unless confirm_capture reported it.
 """

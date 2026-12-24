@@ -37,7 +37,7 @@ from app.vita.capture import (
     CheckinArguments,
     DayArguments,
     ExerciseArguments,
-    FoodPortion,
+    FoodMention,
     MealArguments,
     MeasurementArguments,
     MedicationDoseArguments,
@@ -72,20 +72,27 @@ def _result(payload: dict[str, Any], artifact: dict[str, Any] | None = None) -> 
     return json.dumps(payload, ensure_ascii=False, default=str), artifact
 
 
-def _failure(code: str) -> ToolResult:
+def _failure(code: str, **details: str) -> ToolResult:
     return _result(
         {
+            **details,
             "status": "unavailable",
             "code": code,
             "saved": False,
             "message": (
-                "No se guardó nada. Pide el tipo exacto de alimento y su peso en gramos "
-                "o una foto. No asumas la variedad ni calcules nutrientes."
+                "No se guardó nada. Pregunta solo qué alimento era. No pidas gramos ni "
+                "lo cambies por otro."
                 if code == "vita_capture_unknown_food"
                 else "No se guardó nada. Explica el motivo al paciente sin inventar datos."
             ),
         }
     )
+
+
+def _sent_foods(arguments: CaptureArguments) -> list[dict[str, Any]]:
+    """Alimentos de la propuesta, para corregirla sin repetirlos. No van al modelo."""
+    foods = getattr(arguments, "foods", None) or []
+    return [food.model_dump() for food in foods]
 
 
 async def _propose(
@@ -180,6 +187,7 @@ async def _propose(
                         else {}
                     ),
                     **meal_fields,
+                    **({"foods": foods} if (foods := _sent_foods(parsed)) else {}),
                     "channel": channel,
                     "turn_id": turn_id,
                     "expires_at": expires,
@@ -218,11 +226,41 @@ record_medication_dose = _propose_tool(
 )
 
 
+def _portions(meal_code, foods, state, configurable):
+    """Cantidades dichas o estimadas por código. El modelo solo identifica los alimentos."""
+    from app.vita.portions import revise_meal, said_portion
+    from app.vita.routing import normalize
+
+    text = configurable.get("voice_capture_order") or confirmation_text(state, configurable)
+    pending = previous_turn_proposals(
+        list(state.get("messages", ())), int(state.get("turn_start_index", 0))
+    )
+    if revised := revise_meal(pending, confirmation_text(state, configurable)):
+        return revised
+    before = [
+        food
+        for proposal in pending
+        if (proposal.get("meal") or {}).get("mealCode") == meal_code
+        for food in proposal.get("foods") or []
+    ]
+    result = []
+    for food in foods:
+        portion = said_portion(food.name, text)
+        kept = next((old for old in before if normalize(old["name"]) == normalize(food.name)), None)
+        if portion is None and kept is None:
+            return _failure("vita_capture_food_not_said")
+        row = portion._asdict() if portion else kept
+        if row["grams"] is None:
+            return _failure("vita_capture_unknown_food", food=row["name"])
+        result.append(row)
+    return meal_code, result
+
+
 @tool(MEAL_TOOL, response_format="content_and_artifact")
 async def record_meal(
     meal_code: Literal["des", "alm", "mer", "cen"],
     state: Annotated[dict, InjectedState],
-    foods: list[FoodPortion] | None = None,
+    foods: list[FoodMention] | None = None,
     photo: bool = False,
     calories: float | None = None,
     protein_g: float | None = None,
@@ -232,8 +270,10 @@ async def record_meal(
     observed_at: datetime | None = None,
 ) -> ToolResult:
     """Propón desayuno (des), almuerzo (alm), merienda (mer) o cena (cen).
-    Para Food AI usa foods con nombres y gramos literales o photo para una foto adjunta
-    solicitada. Pide datos si faltan. Indica que es una estimación. Nunca calcules macros.
+    Usa foods con cada alimento que dijo la persona, con sus palabras. Los gramos solo si
+    los dijo: si faltan, omítelos y no los pidas, el servidor estima una porción normal.
+    No añadas alimentos. Pregunta solo qué comió o en qué comida, si falta. Usa photo para
+    una foto adjunta solicitada. Nunca calcules macros.
     Los nutrientes directos solo pueden provenir del paciente. No guarda la comida.
     """
     from app.vita.routing import normalize
@@ -257,16 +297,13 @@ async def record_meal(
             or re.search(r"\b(?:no|not|never|nunca|don't)\b", text)
         ):
             return _failure("vita_capture_photo_required")
-        remaining = text
-        for item in foods or []:
-            name = re.escape(normalize(item.name.strip()))
-            grams = rf"{item.grams}\s*(?:g|gr|gramos|grams)"
-            match = re.search(
-                rf"\b(?:{name}[: ,]+{grams}|{grams}\s+(?:(?:de|of) )?{name})\b", remaining
+        if foods is not None:
+            resolved = _portions(
+                meal_code, foods, state, get_config().get("configurable", {})
             )
-            if not match:
-                return _failure("ask_for_food_and_grams")
-            remaining = remaining[: match.start()] + " " + remaining[match.end() :]
+            if not isinstance(resolved[1], list):
+                return resolved
+            meal_code, foods = resolved
     return await _propose(
         MEAL_TOOL,
         MealArguments,

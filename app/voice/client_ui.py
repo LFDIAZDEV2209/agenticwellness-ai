@@ -17,6 +17,7 @@ from app.llm.factory import get_chat_model
 from app.safety.provider_privacy import redact_text
 from app.safety.vita_delivery import protected_input_reason
 from app.vita.actions import VITA_DESTINATIONS
+from app.vita.portions import read_foods
 from app.vita.routing import capture_query, normalize
 from app.voice.itinerary import first_observation, resume
 from app.voice.language import latest_user_index
@@ -457,16 +458,34 @@ def _meal_decision(text: str, pending: str) -> dict | None:
     report = meal_report(pending or text)
     if not report:
         return None
+    foods = read_foods(report.food) or []
     if pending:
-        code = "" if report.meal_code or not report.food else meal_moment(text)
-        if not code:
-            return None
-    else:
-        code = report.meal_code
-    if code:
-        order = Sequence(steps=[Operation(op="record_meal", value=code)]).expand()
-        return {**validated(order, text, {}), "screen": "", "goal": ""}
-    field = "record_meal" if report.food else "record_meal_food"
+        moment = "" if report.meal_code or not report.food else meal_moment(text)
+        if not moment:
+            # Respuesta con los alimentos. Debe nombrar alguno conocido: «cancela» no lo es.
+            answer = meal_report(f"comi {text}") or meal_report(f"i ate {text}")
+            named = read_foods(answer.food) if answer else None
+            if not named or not any(food.key for food in named):
+                return None
+            foods = [food for food in foods if food.key] + named
+            moment = answer.meal_code
+            report = report._replace(food=text)
+        report = report._replace(meal_code=moment or report.meal_code)
+    if report.meal_code and report.food:
+        order = Sequence(steps=[Operation(op="record_meal", value=report.meal_code)]).expand()
+        decision = {**validated(order, text, {}), "screen": "", "goal": ""}
+        known = all(food.key or not food.estimated for food in foods)
+        served = len(foods) == 1 and re.match(r"(?:una?|an?) ", report.food)
+        # «…, la verdad muy rico» no es un alimento: ante la duda identifica el agente.
+        if foods and (known or served):
+            named = [{"name": food.name} for food in foods[:12]]
+            decision["tools"] = {"record_meal": {**decision["tools"]["record_meal"],
+                                                 "foods": named}}
+        return decision
+    field = (
+        "record_meal" if report.food
+        else "record_meal_items" if report.meal_code else "record_meal_food"
+    )
     return {
         "intent": "clarify",
         "choice": None,
@@ -621,6 +640,7 @@ async def choose(text, screen, history, *, reply=None, english=False):
         not _pending_order(screen, history)
         and capture_query(text)
         and not _PLANNED_CAPTURE.search(normalize(text))
+        and not meal_report(text)
     ):
         return None
     try:

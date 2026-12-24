@@ -358,6 +358,44 @@ def _spoken_confirmation(kind, fields, language):
     return f"Can you confirm logging {what}?" if en else f"¿Confirmas que registre {what}?"
 
 
+def _spoken_portions(message, language):
+    """Distingue lo dicho de lo estimado. Sin estimaciones basta el resumen habitual."""
+    import re
+
+    (proposal,) = message.artifact["proposals"]
+    foods = proposal.get("foods") or []
+    if not any(food["estimated"] for food in foods):
+        return None
+    en = language == "en"
+    unit = "grams of" if en else "gramos de"
+
+    def listed(parts):
+        joiner = " and " if en else " e " if re.match(r"h?i", parts[-1]) else " y "
+        return ", ".join(parts[:-1]) + (joiner if len(parts) > 1 else "") + parts[-1]
+
+    # Los gramos estimados se ven en la tarjeta. En voz, una lista de cifras no se sigue.
+    said = listed([
+        food["name"] if food["estimated"] else f"{food['grams']} {unit} {food['name']}"
+        for food in foods
+    ])
+    guessed = [food["name"] for food in foods if food["estimated"]]
+    if len(foods) == 1:
+        return f"{said}" + (". I estimated the portion" if en else ", con una porción estimada")
+    if len(guessed) == len(foods):
+        return f"{said}" + (". I estimated the portions" if en else ", con porciones estimadas")
+    names = listed(guessed)
+    if en:
+        return f"{said}. I estimated the {names}"
+    return f"{said}. La porción de {names} es estimada"
+
+
+def unknown_food(turn) -> bool:
+    """La última herramienta no reconoció un alimento de la comida."""
+    if not turn or getattr(turn[-1], "name", None) != "record_meal":
+        return False
+    return "vita_capture_unknown_food" in str(turn[-1].content)
+
+
 def _rejected_proposal(message, language):
     """Sin propuesta no hay nada que confirmar: el modelo no decide esta respuesta."""
     if message.name not in _FIELDS or not isinstance(message.content, str):
@@ -376,6 +414,13 @@ def _rejected_proposal(message, language):
             else "No pude registrarlo. Tu cuenta aún no tiene un plan activo para ese dato. "
             "No guardé nada."
         )
+    if result.get("code") == "vita_capture_unknown_food":
+        food = result.get("food")
+        if language == "en":
+            what = f"I don't have {food} in my food list." if food else "I don't know that food."
+            return f"{what} What was in it?"
+        what = f"No tengo {food} en mi lista de alimentos." if food else "No conozco ese alimento."
+        return f"{what} ¿Qué llevaba?"
     if result.get("code") in {"vita_capture_unavailable", "tool_timeout"}:
         return (
             "I couldn't prepare that record. Nothing was saved. Please tell me again."
@@ -468,6 +513,12 @@ def capture_confirmation(turn, language, report="", *, voice=False):
             return None
         if json.loads(turn[-1].content)["data"].get("estimated") is not True:
             return None
+        if spoken := _spoken_portions(turn[-1], language):
+            return (
+                f"For {meal[1]}: {spoken}. In total, {kcal} kcal. Can you confirm?"
+                if language == "en"
+                else f"Para {meal[0]}: {spoken}. En total, {kcal} kcal. ¿Confirmas?"
+            )
         if language == "en":
             return f"I estimate {kcal} kcal for {meal[1]}. Can you confirm?"
         return f"Estimo {kcal} kcal para {meal[0]}. ¿Confirmas?"

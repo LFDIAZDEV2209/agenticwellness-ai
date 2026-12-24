@@ -42,7 +42,9 @@ def pending_voice_order(messages: list, session_id: str, ordinal: int) -> str:
     messages = messages[:draft]
     if ordinal < 2 or len(messages) < 2:
         return ""
-    user, bot = messages[-2:]
+    bot = messages[-1]
+    # Entre ambos solo puede haber el intento de ese mismo turno, que no propuso nada.
+    user = next((m for m in reversed(messages) if isinstance(m, HumanMessage)), None)
     prefix = f"voice:{session_id}:{ordinal - 1}:"
     if (
         not isinstance(user, HumanMessage)
