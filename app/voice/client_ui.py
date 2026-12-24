@@ -18,7 +18,7 @@ from app.safety.provider_privacy import redact_text
 from app.safety.vita_delivery import protected_input_reason
 from app.vita.actions import VITA_DESTINATIONS
 from app.vita.routing import capture_query, normalize
-from app.voice.itinerary import first_observation, resume
+from app.voice.itinerary import first_observation, notices_reply, resume
 from app.voice.language import latest_user_index
 from app.voice.meal_report import meal_moment, meal_report, mentions_eating
 from app.voice.order import (
@@ -274,6 +274,9 @@ si hay DOS objetivos independientes. Nunca combines blocked, answer, stop o clar
 Ejercicio previo → exercise_previous. Muro personalizado → feed. Reproducir podcast → podcast.
 Efecto ya redactado → medication_side_effect. Acelerar o frenar un plan → modify_pace.
 Editar el contacto privado de emergencia requiere intervención manual, solo blocked.
+Ir, abrir, llevar, ver o mostrar una sección es su ruta, aunque exista una lectura parecida:
+«llévame a mi progreso», «show me my progress» → wellness-year. Una pregunta por el dato es
+lectura: «¿cómo va mi racha?», «¿cómo voy?» → get_my_progress.
 Si pide leer información personal utiliza la herramienta de solo lectura correspondiente:
 get_my_day para tareas, resumen o protocolo, get_my_next_step para lo que sigue,
 get_my_progress para logros, racha, adherencia o avance, get_my_nutrition para macros,
@@ -310,6 +313,8 @@ Ejemplos de interpretación:
 - Ver qué contiene un plato → meal_detail, sustituirlo → meal_replace, macros → get_my_nutrition.
 - Cerrar hoy → close_day. Abrir cierre → wellness-checkin.
 - Elegir un día del plan de ejercicio → workout_ + día. Plan general → plan_ + día.
+- Activar o permitir que Vita escriba, avise o notifique → vita_notices_on. Apagarlo →
+  vita_notices_off. Es un ajuste de la app, no un permiso del dispositivo: nunca blocked ni clarify.
 - Silenciar avisos por franja → quiet_hours. Idioma → language_change.
 Para una acción de interfaz fuera del catálogo usa other_ui. Para conversar usa answer.
 Destinos:
@@ -673,6 +678,8 @@ async def choose(text, screen, history, *, reply=None, english=False):
 
 
 def status_reply(history, english):
+    if answer := notices_reply(history, english):
+        return answer
     status = history[-1][1].get("status")
     if status == "already_selected":
         return (
