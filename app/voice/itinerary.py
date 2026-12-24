@@ -9,9 +9,14 @@ from app.voice.order_targets import TARGETS, restricted_control
 _LOCAL = {"plan_back", "minimize_bubble"}
 
 
+_REPORTS = {"symptom_history", "symptom_report"}
+
+
 def _matches(goal: str, node: dict) -> bool:
     target = TARGETS[goal]
     name = node.get("name")
+    if goal in _REPORTS:
+        return name == "Reportes" and node.get("role") == "tab" and node.get("risk") == "free"
     if goal in {"read_notifications", "mark_read"}:
         return (
             name == target.label
@@ -54,6 +59,10 @@ def first_observation(decision: dict) -> dict | None:
         return {"action": "observe"}
     if destination not in ROUTES or any(TARGETS[key].screen != destination for key in ids):
         return {"action": "observe"}
+    if any(key in _REPORTS for key in ids):
+        if len(ids) != 1:
+            return {"action": "observe"}
+        destination = "medications"
     # No transmitir borradores, valores ni referencias de otras observaciones.
     return {"action": "observe", "value": destination + "|" + ",".join(ids)}
 
@@ -71,9 +80,7 @@ def _seek_scroll(history: list, view: dict) -> dict | None:
             or not isinstance(page.get("nodes"), list)
         ):
             return None
-        scrolls = [
-            n for n in page["nodes"] if isinstance(n, dict) and n.get("role") == "scroll"
-        ]
+        scrolls = [n for n in page["nodes"] if isinstance(n, dict) and n.get("role") == "scroll"]
         if len(scrolls) != 1:
             return None
         position = scrolls[0].get("position")
@@ -120,6 +127,9 @@ def resume(history: list, view: dict, *, text: str = ""):
     if pending == "mark_read":
         # La pantalla inicial es Preferencias. Solo la bandeja puede ofrecer un aviso único.
         goals = ["read_notifications", "mark_read"]
+    reports = pending in _REPORTS and screen == "medications"
+    if not reports and any(goal in _REPORTS for goal in goals):
+        return None
     local = not screen and pending in _LOCAL
     if local:
         screen = history[0][1].get("view", {}).get("screen")
@@ -127,7 +137,11 @@ def resume(history: list, view: dict, *, text: str = ""):
         screen not in ROUTES
         or view.get("screen") != screen
         or len(goals) > 5
-        or (not local and any(key not in TARGETS or TARGETS[key].screen != screen for key in goals))
+        or (
+            not local
+            and not reports
+            and any(key not in TARGETS or TARGETS[key].screen != screen for key in goals)
+        )
     ):
         return None
     seek_week = goals == ["vitals_week"]
@@ -177,7 +191,7 @@ def resume(history: list, view: dict, *, text: str = ""):
         if type(offset) is int and history[-1][0].get("offset", 0) < offset <= 4096:
             return {"action": "observe", "offset": offset}
         # Nunca sustituir un control oculto por una acción sugerida por terceros.
-        if language:
+        if language or reports:
             return None
         if local or not any(isinstance(n, dict) and not n.get("dataOnly") for n in view["nodes"]):
             return None

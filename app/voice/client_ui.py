@@ -678,6 +678,48 @@ def status_reply(history, english):
         return (
             "That option was already selected." if english else "Esa opción ya estaba seleccionada."
         )
+    if (
+        status == "changed"
+        and len(history) >= 2
+        and history[0][0].get("value")
+        in {"medications|symptom_history", "medications|symptom_report"}
+    ):
+        from app.voice.itinerary import resume
+
+        before = history[-2][1].get("view", {})
+        after = history[-1][1].get("view", {})
+        command = history[-1][0]
+        if (
+            command.get("action") == "tap"
+            and after.get("screen") == "medications"
+            and resume(history[:-1], before) == command
+        ):
+            counts = [
+                n.get("value")
+                for n in after.get("nodes", [])
+                if n.get("name") == "Reportes"
+                and n.get("role") == "tab"
+                and n.get("risk") == "free"
+                and not n.get("dataOnly")
+                and not n.get("disabled")
+            ]
+            if (
+                len(counts) == 1
+                and isinstance(counts[0], str)
+                and re.fullmatch(r"[0-9]{1,5}", counts[0])
+            ):
+                count = int(counts[0])
+                if english:
+                    return (
+                        f"I found {count} symptom reports."
+                        if count != 1
+                        else "I found one symptom report."
+                    )
+                return (
+                    f"Encontré {count} reportes de síntomas."
+                    if count != 1
+                    else "Encontré un reporte de síntomas."
+                )
     if status == "changed":
         return "The screen changed." if english else "La pantalla cambió."
     if status in ("blocked", "capture_required"):

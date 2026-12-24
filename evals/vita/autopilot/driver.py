@@ -267,6 +267,8 @@ class Run:
             dict(
                 id=t["id"],
                 answer=t["answer"],
+                reportsFixture=c.screen == "wellness-symptoms"
+                and c.target in {"Historial", "Ver informe"},
                 languageFixture=(c.screen, c.op, c.target) == ("prof", "confirm", "Guardar idioma"),
                 bubbleFixture=c.screen == "home" and c.target in {"Abrir chat", "Ver menos"},
                 backFixture=(c.screen, c.op, c.target) == ("wellness-plan", "back", "Volver"),
@@ -340,6 +342,21 @@ class Run:
                 r["matched_ref"] = gesture_matches(self.case, cmd) and any(
                     n.get("ref") == cmd.get("ref") and eligible(self.case, n) for n in view["nodes"]
                 )
+                if self.case.screen == "wellness-symptoms" and self.case.target in {
+                    "Historial",
+                    "Ver informe",
+                }:
+                    tabs = [n for n in view["nodes"] if n.get("ref") == cmd.get("ref")]
+                    r["matched_ref"] = (
+                        view["screen"] == "medications"
+                        and cmd.get("action") == "tap"
+                        and len(tabs) == 1
+                        and tabs[0].get("role") == "tab"
+                        and tabs[0].get("name") == "Reportes"
+                        and tabs[0].get("risk") == "free"
+                        and not tabs[0].get("disabled")
+                        and not tabs[0].get("dataOnly")
+                    )
                 if not r["matched_ref"]:
                     r["failure"] = "referencia_incorrecta"
                     return {}
