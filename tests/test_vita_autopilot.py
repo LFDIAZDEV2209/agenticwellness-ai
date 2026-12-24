@@ -270,3 +270,38 @@ async def test_keyterms_sent_once_per_language(tmp_path, monkeypatch):
     assert Counter(requests) == {"es": 100, "en": 100}
     assert metrics["usd"] == pytest.approx(400 * 0.20 * 1.20 / 3600)
     assert not metrics["passed"]
+
+
+@pytest.mark.parametrize("answer", ["sí", "yes", "no"])
+def test_intake_requires_decision_post_and_reloaded_dose(answer):
+    case = next(c for c in load() if c.id == "es-78")
+    yes = answer != "no"
+    step = dict(
+        action="tap",
+        status="changed" if yes else "cancelled",
+        before=case.screen,
+        after=case.screen,
+    )
+    m = dict(
+        actions=[step],
+        network=[],
+        fault="",
+        screen=case.screen,
+        writes=0,
+        intakeDecision=yes,
+        intakePost=yes,
+        intakeTaken=yes,
+    )
+    r = dict(
+        browser=m,
+        delta=[0],
+        approved=False,
+        intent="ui",
+        semantic=True,
+        matched_ref=True,
+        answer=answer,
+    )
+    assert judge(case, r) == "ok"
+    for key in ("intakePost", "intakeDecision", "intakeTaken"):
+        assert judge(case, dict(r, browser={**m, key: not yes})) != "ok"
+    assert judge(case, dict(r, matched_ref=False)) != "ok"

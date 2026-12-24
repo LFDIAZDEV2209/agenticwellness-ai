@@ -1,5 +1,8 @@
 // Se inserta en el arnés temporal de Antares después de crear el contexto.
       const metrics={console:[],network:[],actions:[],acks:[],fault:"",writes:0};
+      const intakeRequests=new WeakSet();
+      let intakeArmed=false;
+      const intakePath="/api/v1/me/medications/doses/d-creatina/events";
       let proposal=null, received=null, permit=false, frame=null;
       page.on("requestfailed",req=>{
         if(req.failure()?.errorText!=="net::ERR_ABORTED") metrics.network.push("failed_"+req.resourceType());
@@ -46,6 +49,19 @@
           return reply(received);
         }
         if(path.endsWith("/capture/receipt"))return reply(received||{});
+        // Solo la dosis de kan173, una vez y con la respuesta ya entregada al diálogo.
+        if(task.intakeFixture && intakeArmed && path===intakePath && req.method()==="POST" &&
+           new URL(req.url()).origin===new URL(origin).origin){
+          intakeArmed=false;
+          const body=req.postDataJSON();
+          if(body.status==="taken" && body.expectedRevision===1 && body.clientRequestId &&
+             Number.isFinite(Date.parse(body.occurredAt)) && Number.isFinite(Date.parse(body.scheduledAt)) &&
+             await page.evaluate(()=>window.qaPilot.intakeAccepted===true)){
+            intakeRequests.add(req);
+            metrics.intakePost=true;
+            return route.fallback();
+          }
+        }
         if(req.method()!=="GET" && !/\/(auth\/refresh|legal-consents|threads|context|demo\/app\/status)/.test(path)){
           metrics.network.push("blocked_mutation");
           return route.fulfill({status:403});
@@ -184,7 +200,7 @@
           if(!cancelled && (!received||received.receiptId))await expect.poll(()=>metrics.acks.length,{timeout:9500}).toBe(cmd.steps.length);
         }else if(cmd.action){
           const firstStep=page.locator(".pr-steps > li:first-child > button.pr-step-row:visible");
-          let seeking=false, languageRef;
+          let seeking=false, languageRef, intakeRef;
           for(let j=0;j<15 && cmd?.action;j++){
             const checkFirst=cmd.action==="tap" && await firstStep.count()===1 &&
               await firstStep.getAttribute("aria-expanded")==="false";
@@ -193,12 +209,18 @@
             // Solo en el contexto desechable de Perfil, con la referencia de la última vista.
             const language=task.languageFixture && before==="prof" && languageRef &&
               cmd.ref===languageRef && cmd.action==="tap" && cmd.value==="en";
-            const {result,decision}=await page.evaluate(async ({action,permit})=>{
+            const intake=task.intakeFixture && before==="wellness-supplements" &&
+              !!intakeRef && cmd.ref===intakeRef && cmd.action==="tap" && cmd.value===undefined &&
+              await page.locator('.sp-today .sp-take[data-vita-risk="confirm"]:visible').count()===1;
+            const yes=["sí","yes"].includes(task.answer);
+            intakeArmed=!!intake && yes && !metrics.intakePost;
+            const {result,decision}=await page.evaluate(async ({action,permit,intake})=>{
               const session=window.qaPilot;
               let decision=null;
               const timer=setInterval(()=>{
                 if(!session.answer)return;
-                const approve=!!permit && decision===null && document.documentElement.lang==="es";
+                const approve=!!permit && decision===null && (intake || document.documentElement.lang==="es");
+                if(intake)session.intakeAccepted=approve;
                 decision=approve;
                 session.answer(approve);
               },60);
@@ -206,7 +228,17 @@
                 const result=await session.loop.invoke(action);
                 return {result,decision};
               }finally{clearInterval(timer)}
-            },{action:cmd,permit:language && ["sí","yes"].includes(task.answer)});
+            },{action:cmd,intake,permit:(language && yes) || intakeArmed});
+            const candidates=result.view?.nodes?.filter(n=>n.name==="Registrar consumo" &&
+              n.role==="button" && n.risk==="confirm" && !n.disabled && !n.dataOnly);
+            intakeRef=candidates?.length===1 ? candidates[0].ref : undefined;
+            if(intake){
+              metrics.intakeDecision=decision;
+              const taken=page.locator(".sp-today .sp-dose.is-taken").filter({hasText:"Creatina"});
+              if(decision)await taken.waitFor({state:"visible",timeout:3500});
+              metrics.intakeTaken=await taken.count()===1;
+              intakeArmed=false;
+            }
             if(language){
               metrics.languageDecision=decision;
               metrics.languageAfter=await page.evaluate(()=>document.documentElement.lang);
