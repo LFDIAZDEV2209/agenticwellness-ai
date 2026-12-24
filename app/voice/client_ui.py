@@ -672,6 +672,10 @@ async def choose(text, screen, history, *, reply=None, english=False):
         return None
 
 
+# «Lee mis avisos». Abrirlos o marcarlos son otras órdenes.
+READ_NOTICES = {"action": "observe", "value": "wellness-notifications|read_notifications"}
+
+
 def status_reply(history, english):
     status = history[-1][1].get("status")
     if status == "already_selected":
